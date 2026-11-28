@@ -64,13 +64,21 @@
     <string name="settings_section_appearance">APPEARANCE</string>
     <string name="settings_section_privacy">PRIVACY &amp; SECURITY</string>
     <string name="settings_section_data">BACKUP &amp; PRINT</string>
-    <string name="settings_section_about">OFFLINE GUARANTEE</string>
+    <string name="settings_section_about">ABOUT &amp; LICENSES</string>
     <string name="settings_export_json">Export JSON Backup</string>
     <string name="settings_import_json">Import JSON Backup</string>
     <string name="settings_export_pdf">Export Printable Day Sheet (PDF)</string>
     <string name="settings_biometric_lock">Biometric / PIN Privacy Lock</string>
     <string name="settings_biometric_subtitle">Require device unlock when opening TrueDay</string>
     <string name="settings_show_intro_again">Show intro again</string>
+    <string name="settings_privacy_policy">Privacy Summary</string>
+    <string name="settings_open_source_licenses">Open-Source Licenses</string>
+    <string name="settings_day_starts_at_title">Day Starts At</string>
+    <string name="settings_day_starts_at_subtitle">Late-night hours before this time still count as yesterday (default 4:00 AM).</string>
+    <string name="settings_day_starts_at_dec_cd">Move day start 1 hour earlier</string>
+    <string name="settings_day_starts_at_inc_cd">Move day start 1 hour later</string>
+    <string name="settings_reminders_title">Local Reminders</string>
+    <string name="settings_reminders_battery_note">Reminders may arrive a few minutes late when battery saving is on. TrueDay reschedules them automatically after phone restarts, time zone changes, or when you reopen the app.</string>
 
     <!-- Lock Screen -->
     <string name="lock_title">TrueDay is Locked</string>

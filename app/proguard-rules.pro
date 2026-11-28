@@ -13,13 +13,13 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.example.data.backup.**$$serializer { *; }
--keep,includedescriptorclasses class com.example.data.model.**$$serializer { *; }
--keep,includedescriptorclasses class com.example.ui.navigation.**$$serializer { *; }
--keepclassmembers class com.example.** {
+-keep,includedescriptorclasses class com.elisha.trueday.app.data.backup.**$$serializer { *; }
+-keep,includedescriptorclasses class com.elisha.trueday.app.domain.model.**$$serializer { *; }
+-keep,includedescriptorclasses class com.elisha.trueday.app.ui.navigation.**$$serializer { *; }
+-keepclassmembers class com.elisha.trueday.app.** {
     *** Companion;
 }
--keepclasseswithmembers class com.example.** {
+-keepclasseswithmembers class com.elisha.trueday.app.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 

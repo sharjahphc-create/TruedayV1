@@ -1,13 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Explicit Android Auto Backup rules for Android 8.0–11 (API 26–30).
+    Using <include> entries switches Auto Backup to allowlist mode: ONLY TrueDay's
+    planner database and user settings DataStore are backed up. Everything else
+    (caches, temporary files, SQLite journal/WAL sidecars, and WorkManager's internal
+    androidx.work.workdb database) is excluded automatically.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <include domain="database" path="trueday_offline.db" />
+    <include domain="file" path="datastore/trueday_settings.preferences_pb" />
 </full-backup-content>
