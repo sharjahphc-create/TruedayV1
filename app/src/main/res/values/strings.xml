@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">TrueDay</string>
+    <string name="app_tagline">A planner that tells you the truth about your day.</string>
+
+    <!-- Navigation -->
+    <string name="nav_today">Today</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Today Screen -->
+    <string name="today_rough_day_mode">Rough Day</string>
+    <string name="today_rough_day_active_banner">Rough Day Mode active — 2h cap, showing Top 3 priorities only.</string>
+    <string name="today_top_three_title">TOP 3 PRIORITIES</string>
+    <string name="today_top_three_empty">Pin up to 3 must-do anchors to keep your focus sharp.</string>
+    <string name="today_balance_my_day">Balance My Day</string>
+    <string name="today_over_capacity_title">Day is over capacity</string>
+    <string name="today_within_capacity_title">Realistic schedule</string>
+    <string name="today_reality_tax_label">Reality Tax (+15%)</string>
+    <string name="today_move_unfinished_tomorrow">Move all unfinished to tomorrow</string>
+    <string name="today_save_as_template">Save today as template</string>
+    <string name="today_apply_template">Apply saved template</string>
+    <string name="today_empty_title">A clear slate.</string>
+    <string name="today_empty_subtitle">Use Quick Add below — try \"Call mom 5pm 30m !high\", \"@ Standup 10am\", or \"- Bring charger\".</string>
+    <string name="today_completed_section">COMPLETED</string>
+    <string name="today_events_section">FIXED EVENTS</string>
+    <string name="today_tasks_section">TASKS</string>
+    <string name="today_notes_section">QUICK NOTES</string>
+
+    <!-- Quick Add -->
+    <string name="quick_add_placeholder">Quick add… (try [] Task, @ Event, - Note)</string>
+    <string name="quick_add_submit">Add item</string>
+
+    <!-- Inbox Screen -->
+    <string name="inbox_title">Brain Dump</string>
+    <string name="inbox_subtitle">Unscheduled thoughts stay out of Today\'s time math.</string>
+    <string name="inbox_move_to_today">Move to Today</string>
+    <string name="inbox_empty_title">Your inbox is clear.</string>
+    <string name="inbox_empty_subtitle">Capture ideas without a date here so your Today capacity stays honest.</string>
+    <string name="inbox_templates_section">SAVED TEMPLATES</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_capacity">CAPACITY &amp; HONESTY</string>
+    <string name="settings_section_appearance">APPEARANCE</string>
+    <string name="settings_section_privacy">PRIVACY &amp; SECURITY</string>
+    <string name="settings_section_data">BACKUP &amp; PRINT</string>
+    <string name="settings_section_about">OFFLINE GUARANTEE</string>
+    <string name="settings_export_json">Export JSON Backup</string>
+    <string name="settings_import_json">Import JSON Backup</string>
+    <string name="settings_export_pdf">Export Printable Day Sheet (PDF)</string>
+    <string name="settings_biometric_lock">Biometric / PIN Privacy Lock</string>
+    <string name="settings_biometric_subtitle">Require device unlock when opening TrueDay</string>
+
+    <!-- Lock Screen -->
+    <string name="lock_title">TrueDay is Locked</string>
+    <string name="lock_subtitle">Authenticate with biometrics or your device PIN to view your day.</string>
+    <string name="lock_unlock_button">Unlock TrueDay</string>
+
+    <!-- Actions & Common -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_keep_both">Keep Both Anyway</string>
+    <string name="action_confirm_balance">Move Selected to Tomorrow</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_name">Task Reminders</string>
+    <string name="notification_channel_description">Local offline reminders for scheduled TrueDay tasks and events.</string>
+</resources>

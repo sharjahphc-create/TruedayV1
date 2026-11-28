@@ -1,0 +1,30 @@
+# Android Studio & IntelliJ IDEA
+*.iml
+.idea/
+!.idea/codeStyles/
+.DS_Store
+Thumbs.db
+
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local environment & Signing secrets (NEVER commit these!)
+local.properties
+.env
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+debug.keystore
+google-services.json

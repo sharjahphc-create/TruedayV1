@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppCompat parent is required by androidx.biometric.BiometricPrompt fragment UI -->
+    <style name="Theme.TrueDay" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

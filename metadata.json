@@ -1,0 +1,6 @@
+{
+  "name": "TrueDay",
+  "description": "An offline-first monochrome daily planner that tells you the truth about your day.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
