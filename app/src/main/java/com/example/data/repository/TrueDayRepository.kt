@@ -12,12 +12,15 @@ import com.example.domain.model.DayTemplate
 import com.example.domain.model.ItemType
 import com.example.domain.model.PlannerItem
 import com.example.domain.model.RepeatRule
+import com.example.domain.model.SampleTasksFactory
 import com.example.domain.model.SubtaskItem
 import com.example.domain.model.TemplateItemSpec
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.UserSettings
+import com.example.domain.model.excludingSamples
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
@@ -34,6 +37,9 @@ class TrueDayRepository @Inject constructor(
     val allItemsFlow: Flow<List<PlannerItem>> =
         plannerDao.observeAllItems().map { list -> list.map { it.toDomain() } }
 
+    val unscheduledInboxFlow: Flow<List<PlannerItem>> =
+        plannerDao.observeUnscheduledInboxItems().map { list -> list.map { it.toDomain() } }
+
     val allTemplatesFlow: Flow<List<DayTemplate>> =
         templateDao.observeAllTemplates().map { list -> list.map { it.toDomain() } }
 
@@ -48,9 +54,16 @@ class TrueDayRepository @Inject constructor(
     suspend fun getSettingsSnapshot(): UserSettings = settingsDataStore.getSnapshot()
 
     suspend fun saveItem(item: PlannerItem) {
+        // Repeating items always belong on a scheduled date so they never clutter the Inbox
+        val safeDueDateIso = if (item.repeatRule != RepeatRule.NONE && item.dueDateIso == null) {
+            LocalDate.now().toString()
+        } else {
+            item.dueDateIso
+        }
         val normalized = item.copy(
             title = item.title.trim(),
-            durationMinutes = if (item.type == ItemType.NOTE) 0 else item.durationMinutes.coerceIn(1, 480)
+            dueDateIso = safeDueDateIso,
+            durationMinutes = if (item.type == ItemType.NOTE) 0 else item.durationMinutes.coerceIn(0, 480)
         )
         plannerDao.upsertItem(normalized.toEntity())
         reminderScheduler.syncReminderForItem(normalized)
@@ -59,6 +72,13 @@ class TrueDayRepository @Inject constructor(
     suspend fun deleteItem(itemId: String) {
         plannerDao.deleteItemById(itemId)
         reminderScheduler.cancelReminder(itemId)
+    }
+
+    suspend fun deleteItems(items: List<PlannerItem>) {
+        if (items.isEmpty()) return
+        val ids = items.map { it.id }
+        plannerDao.deleteItemsByIds(ids)
+        ids.forEach { reminderScheduler.cancelReminder(it) }
     }
 
     suspend fun restoreItems(items: List<PlannerItem>) {
@@ -135,7 +155,8 @@ class TrueDayRepository @Inject constructor(
     suspend fun moveItemToDate(item: PlannerItem, targetDate: LocalDate?): PlannerItem {
         val updated = item.copy(
             dueDateIso = targetDate?.toString(),
-            isPinnedTop3 = if (targetDate == null) false else item.isPinnedTop3
+            isPinnedTop3 = if (targetDate == null) false else item.isPinnedTop3,
+            repeatRule = if (targetDate == null) RepeatRule.NONE else item.repeatRule
         )
         plannerDao.upsertItem(updated.toEntity())
         reminderScheduler.syncReminderForItem(updated)
@@ -150,10 +171,11 @@ class TrueDayRepository @Inject constructor(
     }
 
     suspend fun saveTemplateFromItems(name: String, sourceItems: List<PlannerItem>): DayTemplate {
+        val realItems = sourceItems.excludingSamples()
         val template = DayTemplate(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
-            items = sourceItems.map { item ->
+            items = realItems.map { item ->
                 TemplateItemSpec(
                     title = item.title,
                     notes = item.notes,
@@ -216,11 +238,34 @@ class TrueDayRepository @Inject constructor(
         payload.items.forEach { reminderScheduler.syncReminderForItem(it) }
     }
 
+    suspend fun insertSampleItems(today: LocalDate = LocalDate.now()): List<PlannerItem> {
+        val samples = SampleTasksFactory.createSampleItems(today)
+        plannerDao.upsertItems(samples.map { it.toEntity() })
+        return samples
+    }
+
+    suspend fun clearSampleItems(): List<PlannerItem> {
+        val existingSamples = plannerDao.getSampleItemsSnapshot().map { it.toDomain() }
+        if (existingSamples.isEmpty()) return emptyList()
+        plannerDao.deleteSampleItems()
+        existingSamples.forEach { reminderScheduler.cancelReminder(it.id) }
+        return existingSamples
+    }
+
     // Settings updates
+    suspend fun upgradeSettingsIfNeeded() = settingsDataStore.upgradeSettingsIfNeeded()
     suspend fun setAvailableMinutes(minutes: Int) = settingsDataStore.setAvailableMinutes(minutes)
+    suspend fun setAvailableMinutesForDay(dayOfWeek: DayOfWeek, minutes: Int) =
+        settingsDataStore.setAvailableMinutesForDay(dayOfWeek, minutes)
+    suspend fun copyMondayToAllWeekdays() = settingsDataStore.copyMondayToAllWeekdays()
     suspend fun setRealityTaxEnabled(enabled: Boolean) = settingsDataStore.setRealityTaxEnabled(enabled)
     suspend fun setRoughDayModeEnabled(enabled: Boolean) = settingsDataStore.setRoughDayModeEnabled(enabled)
     suspend fun setThemeMode(mode: ThemeMode) = settingsDataStore.setThemeMode(mode)
     suspend fun setBiometricLockEnabled(enabled: Boolean) = settingsDataStore.setBiometricLockEnabled(enabled)
     suspend fun setAppPin(hash: String?, salt: String?) = settingsDataStore.setAppPin(hash, salt)
+    suspend fun completeOnboarding(availableMinutes: Int?, todayDayOfWeek: DayOfWeek = LocalDate.now().dayOfWeek) =
+        settingsDataStore.completeOnboarding(availableMinutes, todayDayOfWeek)
+    suspend fun markOnboardingCompleted() = settingsDataStore.markOnboardingCompleted()
+    suspend fun recordSymbolShortcutUse() = settingsDataStore.recordSymbolShortcutUse()
+    suspend fun dismissQuickAddHint() = settingsDataStore.dismissQuickAddHint()
 }

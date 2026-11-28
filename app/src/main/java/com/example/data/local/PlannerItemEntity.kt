@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.domain.model.ItemType
@@ -25,7 +26,9 @@ data class PlannerItemEntity(
     val isCompleted: Boolean,
     val deferredCount: Int,
     val createdAtEpochMs: Long,
-    val completedAtEpochMs: Long?
+    val completedAtEpochMs: Long?,
+    @ColumnInfo(defaultValue = "0")
+    val isSample: Boolean = false
 )
 
 fun PlannerItemEntity.toDomain(): PlannerItem = PlannerItem(
@@ -43,7 +46,8 @@ fun PlannerItemEntity.toDomain(): PlannerItem = PlannerItem(
     isCompleted = isCompleted,
     deferredCount = deferredCount,
     createdAtEpochMs = createdAtEpochMs,
-    completedAtEpochMs = completedAtEpochMs
+    completedAtEpochMs = completedAtEpochMs,
+    isSample = isSample
 )
 
 fun PlannerItem.toEntity(): PlannerItemEntity = PlannerItemEntity(
@@ -54,12 +58,13 @@ fun PlannerItem.toEntity(): PlannerItemEntity = PlannerItemEntity(
     dueDateIso = dueDateIso,
     scheduledTimeIso = scheduledTimeIso,
     priority = priority,
-    durationMinutes = if (type == ItemType.NOTE) 0 else durationMinutes.coerceIn(1, 480),
+    durationMinutes = if (type == ItemType.NOTE) 0 else durationMinutes.coerceIn(0, 480),
     subtasks = subtasks,
     repeatRule = repeatRule,
     isPinnedTop3 = isPinnedTop3,
     isCompleted = isCompleted,
     deferredCount = deferredCount,
     createdAtEpochMs = createdAtEpochMs,
-    completedAtEpochMs = completedAtEpochMs
+    completedAtEpochMs = completedAtEpochMs,
+    isSample = isSample
 )

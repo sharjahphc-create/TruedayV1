@@ -22,6 +22,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -212,7 +213,20 @@ fun VoiceDictationButton(
     Box(
         modifier = modifier
             .size(48.dp)
-            .minimumInteractiveComponentSize(),
+            .minimumInteractiveComponentSize()
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (isListening) "Stop voice dictation" else "Start voice dictation",
+                onClick = ::handleTap
+            )
+            .semantics {
+                contentDescription = if (isListening) {
+                    "Stop voice dictation"
+                } else {
+                    "Start voice dictation"
+                }
+            }
+            .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         if (isListening) {
@@ -233,7 +247,6 @@ fun VoiceDictationButton(
         }
 
         Surface(
-            onClick = ::handleTap,
             shape = CircleShape,
             color = if (isListening) colorScheme.inverseSurface else colorScheme.surfaceVariant,
             contentColor = if (isListening) colorScheme.inverseOnSurface else colorScheme.onSurface,
@@ -241,17 +254,7 @@ fun VoiceDictationButton(
                 width = 1.dp,
                 color = if (isListening) colorScheme.secondary else colorScheme.outline
             ),
-            modifier = Modifier
-                .size(38.dp)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = if (isListening) {
-                        "Stop voice dictation"
-                    } else {
-                        "Start voice dictation"
-                    }
-                }
-                .testTag(testTag)
+            modifier = Modifier.size(40.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 AnimatedContent(

@@ -7,16 +7,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,14 +49,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.DayLoadStatus
 import com.example.domain.model.DaySummary
 import com.example.ui.theme.TabularMonoMedium
@@ -65,12 +72,13 @@ import java.util.Locale
 /**
  * Strict Monochrome 7-Day Future Horizon Strip + Calendar Date Jump.
  *
- * Placed directly beneath the TopAppBar and above the Realistic Day Bar.
- * - Shows 7 equal-width day pills (weekday label + tabular day-of-month + workload dot).
- * - Compact Calendar icon button at the end opens a Material 3 DatePickerDialog.
- * - Subtle "Return to Today" pill animates in whenever [selectedDate] != [todayDate].
+ * Accessibility features:
+ * - Distinct monochrome shapes for status (hollow ring = balanced, bold pill bar = over capacity)
+ *   so meaning is never conveyed by shade alone.
+ * - Full spoken weekday/date/schedule descriptions for TalkBack.
+ * - Minimum 48dp interactive touch targets and heightIn(min = 56.dp) scaling for large fonts.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SevenDayHorizonStrip(
     horizonSummaries: List<DaySummary>,
@@ -88,7 +96,7 @@ fun SevenDayHorizonStrip(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("seven_day_horizon_strip"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -109,7 +117,7 @@ fun SevenDayHorizonStrip(
                 )
             }
 
-            // Compact Calendar date-jump trigger
+            // Compact Calendar date-jump trigger (48dp minimum touch width)
             Surface(
                 onClick = { showDatePicker = true },
                 shape = RoundedCornerShape(10.dp),
@@ -125,21 +133,22 @@ fun SevenDayHorizonStrip(
                 },
                 border = BorderStroke(1.dp, colorScheme.outline),
                 modifier = Modifier
-                    .size(width = 40.dp, height = 56.dp)
+                    .widthIn(min = 48.dp)
+                    .heightIn(min = 56.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("horizon_date_picker_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Outlined.CalendarMonth,
-                        contentDescription = "Jump to any date",
-                        modifier = Modifier.size(18.dp)
+                        contentDescription = "Jump to any date on calendar",
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        // Subtle "Return to Today" pill whenever viewing a date other than today
+        // Subtle "Return to Today" bar whenever viewing a date other than today
         AnimatedVisibility(
             visible = selectedDate != todayDate,
             enter = fadeIn() + expandVertically(),
@@ -148,10 +157,10 @@ fun SevenDayHorizonStrip(
             val selectedFormatted = remember(selectedDate) {
                 selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()))
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = if (selectedDate.isAfter(todayDate)) {
@@ -161,37 +170,41 @@ fun SevenDayHorizonStrip(
                     },
                     style = TabularMonoSmall,
                     color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 8.dp)
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = colorScheme.secondaryContainer,
-                    border = BorderStroke(1.dp, colorScheme.secondary),
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onJumpToToday)
-                        .testTag("return_to_today_pill")
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onJumpToToday)
+                        .testTag("return_to_today_pill"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colorScheme.secondaryContainer,
+                        border = BorderStroke(1.dp, colorScheme.secondary)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Undo,
-                            contentDescription = "Return to Today",
-                            tint = colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "Return to Today",
-                            style = TabularMonoSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSecondaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Undo,
+                                contentDescription = null,
+                                tint = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Return to Today",
+                                style = TabularMonoSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
             }
@@ -272,7 +285,7 @@ private fun HorizonDayPill(
     val colorScheme = MaterialTheme.colorScheme
     val weekdayLabel = remember(summary.date, isToday) {
         if (isToday) {
-            "TODAY"
+            "TDY"
         } else {
             summary.date.dayOfWeek
                 .getDisplayName(TextStyle.SHORT, Locale.getDefault())
@@ -284,55 +297,58 @@ private fun HorizonDayPill(
     val containerColor = if (isSelected) colorScheme.inverseSurface else colorScheme.surface
     val primaryTextColor = if (isSelected) colorScheme.inverseOnSurface else colorScheme.onSurface
     val secondaryTextColor = if (isSelected) {
-        colorScheme.inverseOnSurface.copy(alpha = 0.78f)
+        colorScheme.inverseOnSurface.copy(alpha = 0.9f)
     } else if (isToday) {
-        colorScheme.secondary
+        colorScheme.onSurface
     } else {
         colorScheme.onSurfaceVariant
     }
     val borderColor = when {
         isSelected -> colorScheme.inverseSurface
-        isToday -> colorScheme.secondary
+        isToday -> colorScheme.onSurface
         else -> colorScheme.outline
     }
 
-    val statusDescription = when (summary.loadStatus) {
-        DayLoadStatus.EMPTY -> "no tasks planned"
-        DayLoadStatus.BALANCED -> "balanced schedule"
-        DayLoadStatus.OVERLOADED -> "overloaded schedule"
+    val fullSpokenDescription = remember(summary.date, isToday, summary.loadStatus, summary.totalPlannedMinutes) {
+        AccessibilityDescriptions.horizonDayDescription(
+            date = summary.date,
+            isToday = isToday,
+            status = summary.loadStatus,
+            totalPlannedMinutes = summary.totalPlannedMinutes
+        )
     }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = containerColor,
-        border = BorderStroke(width = if (isSelected) 1.5.dp else 1.dp, color = borderColor),
+        border = BorderStroke(width = if (isSelected || isToday) 1.5.dp else 1.dp, color = borderColor),
         modifier = modifier
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .semantics {
+            .clearAndSetSemantics {
                 role = Role.Tab
                 selected = isSelected
-                contentDescription = "$weekdayLabel ${summary.date.dayOfMonth}, $statusDescription"
+                contentDescription = fullSpokenDescription
             }
             .testTag("horizon_day_pill_${summary.date}")
     ) {
         Column(
             modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
         ) {
             Text(
                 text = weekdayLabel,
                 style = TabularMonoSmall.copy(
-                    fontSize = if (isToday) 8.5.sp else 9.5.sp,
-                    letterSpacing = if (isToday) 0.sp else 0.3.sp,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.2.sp,
                     fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = secondaryTextColor,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Clip
+                overflow = TextOverflow.Ellipsis
             )
 
             Text(
@@ -342,25 +358,28 @@ private fun HorizonDayPill(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                 ),
                 color = primaryTextColor,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
 
-            // Monochrome workload indicator dot
+            // Distinct monochrome status shapes (never shade-only):
+            // EMPTY = blank spacer, BALANCED = crisp hollow ring, OVERLOADED = bold solid pill bar
             when (summary.loadStatus) {
                 DayLoadStatus.EMPTY -> {
-                    Spacer(modifier = Modifier.size(5.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
                 DayLoadStatus.BALANCED -> {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSelected) {
-                                    colorScheme.inverseOnSurface.copy(alpha = 0.65f)
+                            .size(6.dp)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (isSelected) {
+                                    colorScheme.inverseOnSurface
                                 } else {
-                                    colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                }
+                                    colorScheme.onSurfaceVariant
+                                },
+                                shape = CircleShape
                             )
                             .testTag("horizon_dot_balanced_${summary.date}")
                     )
@@ -368,8 +387,9 @@ private fun HorizonDayPill(
                 DayLoadStatus.OVERLOADED -> {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
+                            .width(14.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
                             .background(
                                 if (isSelected) {
                                     colorScheme.inverseOnSurface

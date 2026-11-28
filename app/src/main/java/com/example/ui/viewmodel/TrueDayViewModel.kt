@@ -11,10 +11,14 @@ import com.example.domain.model.DayCapacityMetrics
 import com.example.domain.model.DaySummary
 import com.example.domain.model.DayTemplate
 import com.example.domain.model.ItemType
+import com.example.domain.model.OnboardingPolicy
 import com.example.domain.model.PlannerItem
 import com.example.domain.model.Priority
+import com.example.domain.model.RepeatRule
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.UserSettings
+import com.example.domain.model.WeekdayCapacity
+import com.example.domain.model.excludingSamples
 import com.example.domain.parser.ParsedQuickAdd
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -60,16 +65,30 @@ private data class ModalState(
     val importErrorDialog: String? = null,
     val showSaveTemplateDialog: Boolean = false,
     val showApplyTemplateSheet: Boolean = false,
-    val isExportingOrImporting: Boolean = false
+    val isExportingOrImporting: Boolean = false,
+    val isReplayingOnboarding: Boolean = false
+)
+
+private data class PlannerDataBundle(
+    val allItems: List<PlannerItem>,
+    val inboxItems: List<PlannerItem>,
+    val templates: List<DayTemplate>
 )
 
 data class TrueDayUiState(
     val isSettingsLoaded: Boolean = false,
+    val showOnboarding: Boolean = false,
+    val isReplayingOnboarding: Boolean = false,
+    val sampleItemCount: Int = 0,
     val todayDate: LocalDate = LocalDate.now(),
     val selectedDate: LocalDate = LocalDate.now(),
     val horizonSummaries: List<DaySummary> = emptyList(),
-    val settings: UserSettings = UserSettings(),
-    val capacity: DayCapacityMetrics = CapacityCalculator.calculate(emptyList(), UserSettings()),
+    val settings: UserSettings = UserSettings(weekdayCapacity = WeekdayCapacity.default()),
+    val capacity: DayCapacityMetrics = CapacityCalculator.calculate(
+        todayItems = emptyList(),
+        settings = UserSettings(weekdayCapacity = WeekdayCapacity.default()),
+        date = LocalDate.now()
+    ),
     val todayItems: List<PlannerItem> = emptyList(),
     val top3Items: List<PlannerItem> = emptyList(),
     val inboxItems: List<PlannerItem> = emptyList(),
@@ -86,6 +105,9 @@ data class TrueDayUiState(
 ) {
     val isViewingToday: Boolean
         get() = selectedDate == todayDate
+
+    val hasSampleItems: Boolean
+        get() = sampleItemCount > 0
 }
 
 @HiltViewModel
@@ -98,18 +120,45 @@ class TrueDayViewModel @Inject constructor(
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            repository.upgradeSettingsIfNeeded()
+            // Safeguard: existing users who already have tasks or templates never see onboarding
+            val currentSettings = repository.getSettingsSnapshot()
+            if (!currentSettings.hasCompletedOnboarding) {
+                val hasExistingData = repository.getAllItemsSnapshot().isNotEmpty() ||
+                    repository.getAllTemplatesSnapshot().isNotEmpty()
+                if (hasExistingData) {
+                    repository.markOnboardingCompleted()
+                }
+            }
+        }
+    }
+
     private val modalState = MutableStateFlow(ModalState())
     private val _snackbarEvents = MutableSharedFlow<SnackbarMessage>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<SnackbarMessage> = _snackbarEvents.asSharedFlow()
 
-    val uiState: StateFlow<TrueDayUiState> = combine(
+    private val dataBundleFlow = combine(
         repository.allItemsFlow,
-        repository.allTemplatesFlow,
+        repository.unscheduledInboxFlow,
+        repository.allTemplatesFlow
+    ) { allItems, unscheduledInbox, templates ->
+        PlannerDataBundle(
+            allItems = allItems,
+            inboxItems = unscheduledInbox,
+            templates = templates
+        )
+    }
+
+    val uiState: StateFlow<TrueDayUiState> = combine(
+        dataBundleFlow,
         repository.settingsFlow,
         modalState,
         _selectedDate
-    ) { allItems, templates, settings, modals, activeDate ->
+    ) { bundle, settings, modals, activeDate ->
         val today = LocalDate.now()
+        val allItems = bundle.allItems
 
         val selectedDayItems = CapacityCalculator.itemsForDate(
             allItems = allItems,
@@ -125,15 +174,14 @@ class TrueDayViewModel @Inject constructor(
             )
         )
 
-        val inboxItems = allItems
-            .filter { it.dueDateIso == null }
-            .sortedWith(
-                compareBy<PlannerItem>(
-                    { it.isCompleted },
-                    { it.priority.sortRank },
-                    { -it.createdAtEpochMs }
-                )
+        // Strictly sourced from Room's observeUnscheduledInboxItems()
+        // (dueDateIso IS NULL AND isCompleted = 0 AND repeatRule = 'NONE')
+        val inboxItems = bundle.inboxItems.sortedWith(
+            compareBy<PlannerItem>(
+                { it.priority.sortRank },
+                { -it.createdAtEpochMs }
             )
+        )
 
         val upcomingItems = allItems
             .filter { item ->
@@ -156,10 +204,25 @@ class TrueDayViewModel @Inject constructor(
         )
 
         val top3 = selectedDayItems.filter { it.isPinnedTop3 }.take(3)
-        val capacity = CapacityCalculator.calculate(selectedDayItems, settings)
+        val capacity = CapacityCalculator.calculate(
+            todayItems = selectedDayItems,
+            settings = settings,
+            date = activeDate
+        )
+
+        val sampleCount = allItems.count { it.isSample }
+        val shouldShowOnboarding = OnboardingPolicy.shouldShowOnboarding(
+            hasCompletedOnboarding = settings.hasCompletedOnboarding,
+            existingItemCount = allItems.size,
+            existingTemplateCount = bundle.templates.size,
+            isReplayRequested = modals.isReplayingOnboarding
+        )
 
         TrueDayUiState(
             isSettingsLoaded = true,
+            showOnboarding = shouldShowOnboarding,
+            isReplayingOnboarding = modals.isReplayingOnboarding,
+            sampleItemCount = sampleCount,
             todayDate = today,
             selectedDate = activeDate,
             horizonSummaries = horizonSummaries,
@@ -169,7 +232,7 @@ class TrueDayViewModel @Inject constructor(
             top3Items = top3,
             inboxItems = inboxItems,
             upcomingItems = upcomingItems,
-            templates = templates,
+            templates = bundle.templates,
             oneInOneOut = modals.oneInOneOut,
             balanceSuggestions = modals.balanceSuggestions,
             deferredReflectionItem = modals.deferredReflectionItem,
@@ -198,19 +261,85 @@ class TrueDayViewModel @Inject constructor(
     // --- Capacity & Settings Controls ---
 
     fun adjustAvailableMinutes(deltaMinutes: Int) {
+        adjustAvailableMinutesForDay(uiState.value.selectedDate.dayOfWeek, deltaMinutes)
+    }
+
+    fun adjustAvailableMinutesForDay(dayOfWeek: DayOfWeek, deltaMinutes: Int) {
         viewModelScope.launch {
-            val current = uiState.value.settings.availableMinutes
+            val current = uiState.value.settings.availableMinutesFor(dayOfWeek)
             val next = (current + deltaMinutes).coerceIn(
                 CapacityCalculator.MIN_AVAILABLE_MINUTES,
                 CapacityCalculator.MAX_AVAILABLE_MINUTES
             )
-            repository.setAvailableMinutes(next)
+            repository.setAvailableMinutesForDay(dayOfWeek, next)
+        }
+    }
+
+    fun copyMondayToAllWeekdays() {
+        viewModelScope.launch {
+            val mondayMinutes = uiState.value.settings.availableMinutesFor(DayOfWeek.MONDAY)
+            repository.copyMondayToAllWeekdays()
+            emitMessage(
+                "Copied Monday's hours (${CapacityCalculator.formatDurationCompact(mondayMinutes)}) to Monday–Friday."
+            )
         }
     }
 
     fun setAvailableMinutes(minutes: Int) {
         viewModelScope.launch {
-            repository.setAvailableMinutes(minutes)
+            repository.setAvailableMinutesForDay(uiState.value.selectedDate.dayOfWeek, minutes)
+        }
+    }
+
+    fun skipOnboarding() {
+        modalState.update { it.copy(isReplayingOnboarding = false) }
+        viewModelScope.launch {
+            repository.markOnboardingCompleted()
+        }
+    }
+
+    fun finishOnboarding(todayAvailableMinutes: Int?, addSampleTasks: Boolean) {
+        val today = uiState.value.todayDate
+        modalState.update { it.copy(isReplayingOnboarding = false) }
+        viewModelScope.launch {
+            repository.completeOnboarding(
+                availableMinutes = todayAvailableMinutes,
+                todayDayOfWeek = today.dayOfWeek
+            )
+            if (addSampleTasks) {
+                val added = repository.insertSampleItems(today)
+                emitMessage(
+                    "Added ${added.size} sample tasks for today. You can clear them anytime in one tap."
+                )
+            }
+        }
+    }
+
+    fun replayOnboardingFromSettings() {
+        modalState.update { it.copy(isReplayingOnboarding = true) }
+    }
+
+    fun clearSampleItems() {
+        viewModelScope.launch {
+            val removed = repository.clearSampleItems()
+            if (removed.isEmpty()) {
+                emitMessage("No sample tasks to clear.")
+                return@launch
+            }
+            emitMessage(
+                message = "Cleared ${removed.size} sample task(s).",
+                actionLabel = "Undo"
+            ) {
+                viewModelScope.launch {
+                    repository.restoreItems(removed)
+                }
+            }
+        }
+    }
+
+    fun dismissQuickAddHint() {
+        viewModelScope.launch {
+            repository.dismissQuickAddHint()
         }
     }
 
@@ -289,17 +418,28 @@ class TrueDayViewModel @Inject constructor(
             emitMessage("Top 3 is already full. Added unpinned.")
         }
 
+        val resolvedDueDate = if (parsed.repeatRule != RepeatRule.NONE && parsed.dueDate == null) {
+            state.selectedDate
+        } else {
+            parsed.dueDate
+        }
         val newItem = PlannerItem(
             id = UUID.randomUUID().toString(),
             title = cleanedTitle,
             type = parsed.type,
-            dueDateIso = parsed.dueDate?.toString(),
+            dueDateIso = resolvedDueDate?.toString(),
             scheduledTimeIso = parsed.scheduledTime?.toString(),
             priority = parsed.priority,
-            durationMinutes = if (parsed.type == ItemType.NOTE) 0 else parsed.durationMinutes.coerceIn(1, 480),
+            durationMinutes = if (parsed.type == ItemType.NOTE) 0 else parsed.durationMinutes.coerceIn(0, 480),
             repeatRule = parsed.repeatRule,
             isPinnedTop3 = canPin
         )
+
+        if (parsed.usedSymbolShortcut) {
+            viewModelScope.launch {
+                repository.recordSymbolShortcutUse()
+            }
+        }
 
         addOrScheduleItemWithGuardrail(newItem, isMoveFromExisting = false)
     }
@@ -317,13 +457,16 @@ class TrueDayViewModel @Inject constructor(
         }
     }
 
-    private fun formatNextDayLabel(selectedDate: LocalDate, todayDate: LocalDate): String {
-        val nextDay = selectedDate.plusDays(1)
-        return when (nextDay) {
+    private fun formatDateLabel(date: LocalDate, todayDate: LocalDate): String {
+        return when (date) {
             todayDate -> "Today"
             todayDate.plusDays(1) -> "tomorrow"
-            else -> nextDay.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+            else -> date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
         }
+    }
+
+    private fun formatNextDayLabel(selectedDate: LocalDate, todayDate: LocalDate): String {
+        return formatDateLabel(selectedDate.plusDays(1), todayDate)
     }
 
     private fun addOrScheduleItemWithGuardrail(
@@ -393,11 +536,15 @@ class TrueDayViewModel @Inject constructor(
     }
 
     private fun commitItemSave(item: PlannerItem, isMoveFromExisting: Boolean) {
+        val todayDate = uiState.value.todayDate
         viewModelScope.launch {
             repository.saveItem(item)
             val label = when {
-                isMoveFromExisting -> "Moved \"${item.title}\" to Today."
-                item.dueDateIso == null -> "Captured in Brain Dump Inbox."
+                isMoveFromExisting -> {
+                    val target = item.parsedDueDate?.let { formatDateLabel(it, todayDate) } ?: "Inbox"
+                    "Scheduled \"${item.title}\" for $target."
+                }
+                item.dueDateIso == null -> "Captured in Inbox."
                 else -> "Added \"${item.title}\"."
             }
             emitMessage(label)
@@ -413,7 +560,7 @@ class TrueDayViewModel @Inject constructor(
             type = ItemType.TASK,
             dueDateIso = defaultDueDate?.toString(),
             priority = Priority.MEDIUM,
-            durationMinutes = 30
+            durationMinutes = if (defaultDueDate == null) 0 else 30
         )
         modalState.update {
             it.copy(editorSheet = EditorSheetState(item = blank, isNew = true))
@@ -497,9 +644,37 @@ class TrueDayViewModel @Inject constructor(
     }
 
     fun moveItemToToday(item: PlannerItem) {
-        val todayIso = uiState.value.todayDate.toString()
-        val moved = item.copy(dueDateIso = todayIso)
-        addOrScheduleItemWithGuardrail(moved, isMoveFromExisting = true)
+        scheduleItemToDate(item, uiState.value.todayDate)
+    }
+
+    fun scheduleItemToDate(item: PlannerItem, targetDate: LocalDate) {
+        val state = uiState.value
+        val targetIso = targetDate.toString()
+        val scheduled = item.copy(dueDateIso = targetIso)
+        if (isDateOnSelectedDay(targetDate, state.selectedDate, state.todayDate)) {
+            addOrScheduleItemWithGuardrail(scheduled, isMoveFromExisting = true)
+        } else {
+            val targetLabel = formatDateLabel(targetDate, state.todayDate)
+            viewModelScope.launch {
+                repository.moveItemToDate(item, targetDate)
+                emitMessage(
+                    message = "Scheduled \"${item.title}\" for $targetLabel.",
+                    actionLabel = "Undo"
+                ) {
+                    viewModelScope.launch { repository.saveItem(item) }
+                }
+            }
+        }
+    }
+
+    fun updateItemDuration(item: PlannerItem, durationMinutes: Int) {
+        val clamped = if (item.type == ItemType.NOTE) 0 else durationMinutes.coerceIn(0, 480)
+        val updated = item.copy(durationMinutes = clamped)
+        viewModelScope.launch {
+            repository.saveItem(updated)
+            val label = if (clamped == 0) "Unestimated" else CapacityCalculator.formatDurationCompact(clamped)
+            emitMessage("Set \"${item.title}\" to $label.")
+        }
     }
 
     fun moveItemToInbox(item: PlannerItem) {
@@ -558,7 +733,11 @@ class TrueDayViewModel @Inject constructor(
 
     fun openBalanceMyDaySheet() {
         val state = uiState.value
-        val suggestions = CapacityCalculator.suggestItemsToDefer(state.todayItems, state.settings)
+        val suggestions = CapacityCalculator.suggestItemsToDefer(
+            todayItems = state.todayItems,
+            settings = state.settings,
+            date = state.selectedDate
+        )
         if (suggestions.isEmpty()) {
             emitMessage("Your day is already within realistic capacity.")
             return
@@ -607,6 +786,23 @@ class TrueDayViewModel @Inject constructor(
         }
     }
 
+    fun clearCompletedForSelectedDay() {
+        val completed = uiState.value.todayItems.filter { it.isCompleted }
+        if (completed.isEmpty()) {
+            emitMessage("No completed items to clear.")
+            return
+        }
+        viewModelScope.launch {
+            repository.deleteItems(completed)
+            emitMessage(
+                message = "Cleared ${completed.size} completed item(s).",
+                actionLabel = "Undo"
+            ) {
+                viewModelScope.launch { repository.restoreItems(completed) }
+            }
+        }
+    }
+
     // --- 3+ Deferred Reflection Prompt ---
 
     private fun checkDeferredReflection(item: PlannerItem) {
@@ -631,9 +827,9 @@ class TrueDayViewModel @Inject constructor(
     // --- Reusable Day Templates ---
 
     fun openSaveTemplateDialog() {
-        val activeToday = uiState.value.todayItems.filter { !it.isCompleted }
+        val activeToday = uiState.value.todayItems.filter { !it.isCompleted }.excludingSamples()
         if (activeToday.isEmpty()) {
-            emitMessage("Add at least one active item to Today before saving a template.")
+            emitMessage("Add at least one non-sample active item to Today before saving a template.")
             return
         }
         modalState.update { it.copy(showSaveTemplateDialog = true) }
@@ -649,7 +845,12 @@ class TrueDayViewModel @Inject constructor(
             emitMessage("Give your routine template a name.")
             return
         }
-        val activeToday = uiState.value.todayItems.filter { !it.isCompleted }
+        val activeToday = uiState.value.todayItems.filter { !it.isCompleted }.excludingSamples()
+        if (activeToday.isEmpty()) {
+            modalState.update { it.copy(showSaveTemplateDialog = false) }
+            emitMessage("Sample tasks are not saved into templates. Add your own item first.")
+            return
+        }
         modalState.update { it.copy(showSaveTemplateDialog = false) }
         viewModelScope.launch {
             repository.saveTemplateFromItems(cleaned, activeToday)
@@ -705,7 +906,7 @@ class TrueDayViewModel @Inject constructor(
             result.onSuccess { summary ->
                 emitMessage("Backup exported (${summary.itemCount} items, ${summary.templateCount} templates).")
             }.onFailure { err ->
-                emitMessage("Export failed: ${err.localizedMessage ?: "Unable to write file."}")
+                emitMessage("Could not export backup: ${err.localizedMessage ?: "Unable to write file."}")
             }
         }
     }
@@ -724,7 +925,7 @@ class TrueDayViewModel @Inject constructor(
                         modalState.update {
                             it.copy(
                                 isExportingOrImporting = false,
-                                importErrorDialog = err.localizedMessage ?: "Failed to restore backup data."
+                                importErrorDialog = err.localizedMessage ?: "Could not restore backup data."
                             )
                         }
                     }
@@ -732,7 +933,7 @@ class TrueDayViewModel @Inject constructor(
                 modalState.update {
                     it.copy(
                         isExportingOrImporting = false,
-                        importErrorDialog = err.localizedMessage ?: "Invalid or corrupted JSON backup file."
+                        importErrorDialog = err.localizedMessage ?: "This file could not be read as a TrueDay backup."
                     )
                 }
             }
@@ -757,7 +958,7 @@ class TrueDayViewModel @Inject constructor(
             result.onSuccess {
                 emitMessage("Printable monochrome PDF Day Sheet saved.")
             }.onFailure { err ->
-                emitMessage("PDF export failed: ${err.localizedMessage ?: "Unable to generate PDF."}")
+                emitMessage("Could not save PDF: ${err.localizedMessage ?: "Unable to generate PDF."}")
             }
         }
     }

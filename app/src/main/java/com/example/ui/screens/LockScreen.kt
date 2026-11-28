@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
@@ -81,6 +83,7 @@ fun LockScreen(
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -99,7 +102,7 @@ fun LockScreen(
                 ) {
                     Icon(
                         imageVector = if (canUseBiometrics) Icons.Outlined.Fingerprint else Icons.Outlined.Lock,
-                        contentDescription = "TrueDay locked",
+                        contentDescription = null,
                         modifier = Modifier.size(38.dp),
                         tint = colorScheme.onSurface
                     )

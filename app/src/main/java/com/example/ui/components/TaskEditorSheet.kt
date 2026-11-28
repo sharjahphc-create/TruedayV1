@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
@@ -56,11 +58,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.reminder.ReminderNotificationHelper
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.ItemType
 import com.example.domain.model.PlannerItem
 import com.example.domain.model.Priority
@@ -81,6 +88,7 @@ fun TaskEditorSheet(
     onDismiss: () -> Unit,
     onSave: (PlannerItem) -> Unit,
     onDelete: (PlannerItem) -> Unit,
+    onMoveToTomorrow: ((PlannerItem) -> Unit)? = null,
     onNotificationPermissionDenied: () -> Unit,
     onNotifyMessage: (String) -> Unit = {},
     onBeforeExternalActivity: () -> Unit = {}
@@ -97,10 +105,12 @@ fun TaskEditorSheet(
     var scheduledTime by remember(initialItem.id) { mutableStateOf(initialItem.parsedScheduledTime) }
     var priority by remember(initialItem.id) { mutableStateOf(initialItem.priority) }
     var durationMinutes by remember(initialItem.id) {
-        mutableStateOf(if (initialItem.type == ItemType.NOTE) 0 else initialItem.durationMinutes.coerceIn(1, 480))
+        mutableStateOf(if (initialItem.type == ItemType.NOTE) 0 else initialItem.durationMinutes.coerceIn(0, 480))
     }
     var customDurationText by remember(initialItem.id) {
-        mutableStateOf(if (durationMinutes in listOf(15, 30, 60, 120)) "" else durationMinutes.toString())
+        mutableStateOf(
+            if (durationMinutes == 0 || durationMinutes in listOf(15, 30, 60, 120)) "" else durationMinutes.toString()
+        )
     }
     var repeatRule by remember(initialItem.id) { mutableStateOf(initialItem.repeatRule) }
     var isPinnedTop3 by remember(initialItem.id) { mutableStateOf(initialItem.isPinnedTop3) }
@@ -143,29 +153,10 @@ fun TaskEditorSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isNew) "New Entry" else "Edit Entry",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                if (!isNew) {
-                    IconButton(
-                        onClick = { onDelete(initialItem) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_delete_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Delete item"
-                        )
-                    }
-                }
-            }
+            Text(
+                text = if (isNew) "New Entry" else "Edit Entry",
+                style = MaterialTheme.typography.headlineSmall
+            )
 
             // Title input (validated non-blank)
             OutlinedTextField(
@@ -264,6 +255,7 @@ fun TaskEditorSheet(
                     onClick = {
                         dueDate = null
                         isPinnedTop3 = false
+                        repeatRule = RepeatRule.NONE
                     },
                     label = { Text("Brain Dump Inbox", style = TabularMonoSmall) }
                 )
@@ -314,6 +306,16 @@ fun TaskEditorSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (dueDate == null) {
+                        FilterChip(
+                            selected = durationMinutes == 0,
+                            onClick = {
+                                durationMinutes = 0
+                                customDurationText = ""
+                            },
+                            label = { Text("Unestimated", style = TabularMonoSmall) }
+                        )
+                    }
                     listOf(15 to "15m", 30 to "30m", 60 to "1h", 120 to "2h").forEach { (mins, label) ->
                         FilterChip(
                             selected = durationMinutes == mins,
@@ -339,7 +341,12 @@ fun TaskEditorSheet(
                     label = { Text("Custom minutes (1–480)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    supportingText = { Text("Active estimate: ${durationMinutes}m") },
+                    supportingText = {
+                        Text(
+                            if (durationMinutes == 0) "Unestimated (0m)"
+                            else "Active estimate: ${durationMinutes}m"
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("editor_custom_duration_input")
@@ -373,13 +380,18 @@ fun TaskEditorSheet(
                 RepeatRule.entries.forEach { rule ->
                     FilterChip(
                         selected = repeatRule == rule,
-                        onClick = { repeatRule = rule },
+                        onClick = {
+                            repeatRule = rule
+                            if (rule != RepeatRule.NONE && dueDate == null) {
+                                dueDate = todayDate
+                            }
+                        },
                         label = { Text(rule.label, style = TabularMonoSmall) }
                     )
                 }
             }
 
-            // Pin to Top 3 Toggle (only when scheduled)
+            // Pin to Top 3 Toggle (only when scheduled) — single merged toggleable row
             if (dueDate != null) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
@@ -389,11 +401,21 @@ fun TaskEditorSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .toggleable(
+                                value = isPinnedTop3,
+                                role = Role.Switch,
+                                onValueChange = { isPinnedTop3 = it }
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("editor_pin_switch"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text("Pin to Top 3 Priorities", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = "Anchors this item at the top of Today (max 3).",
@@ -403,8 +425,7 @@ fun TaskEditorSheet(
                         }
                         Switch(
                             checked = isPinnedTop3,
-                            onCheckedChange = { isPinnedTop3 = it },
-                            modifier = Modifier.testTag("editor_pin_switch")
+                            onCheckedChange = null
                         )
                     }
                 }
@@ -412,7 +433,16 @@ fun TaskEditorSheet(
 
             // Subtasks Checklist
             HorizontalDivider(color = colorScheme.outline)
-            EditorSectionLabel("SUBTASKS / BREAK IT DOWN (${subtasks.count { it.isCompleted }}/${subtasks.size})")
+            val doneSubtaskCount = subtasks.count { it.isCompleted }
+            Text(
+                text = "SUBTASKS / BREAK IT DOWN ($doneSubtaskCount/${subtasks.size})",
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics {
+                    heading()
+                    contentDescription = "Subtasks, ${AccessibilityDescriptions.subtasksProgressDescription(doneSubtaskCount, subtasks.size)}"
+                }
+            )
             subtasks.forEach { sub ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -428,7 +458,11 @@ fun TaskEditorSheet(
                     ) {
                         Icon(
                             imageVector = if (sub.isCompleted) Icons.Filled.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                            contentDescription = "Toggle subtask"
+                            contentDescription = if (sub.isCompleted) {
+                                "Mark step ${sub.title} active"
+                            } else {
+                                "Complete step ${sub.title}"
+                            }
                         )
                     }
                     Text(
@@ -443,7 +477,7 @@ fun TaskEditorSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Remove subtask",
+                            contentDescription = "Remove step ${sub.title}",
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -508,19 +542,24 @@ fun TaskEditorSheet(
                             0
                         } else {
                             customDurationText.toIntOrNull()?.coerceIn(1, 480)
-                                ?: durationMinutes.coerceIn(1, 480)
+                                ?: durationMinutes.coerceIn(0, 480)
+                        }
+                        val resolvedDueDate = if (repeatRule != RepeatRule.NONE && dueDate == null) {
+                            todayDate
+                        } else {
+                            dueDate
                         }
                         val result = initialItem.copy(
                             title = cleaned,
                             notes = notes.trim(),
                             type = itemType,
-                            dueDateIso = dueDate?.toString(),
+                            dueDateIso = resolvedDueDate?.toString(),
                             scheduledTimeIso = scheduledTime?.toString(),
                             priority = priority,
                             durationMinutes = finalDuration,
                             subtasks = subtasks,
                             repeatRule = repeatRule,
-                            isPinnedTop3 = if (dueDate == null) false else isPinnedTop3
+                            isPinnedTop3 = if (resolvedDueDate == null) false else isPinnedTop3
                         )
                         onSave(result)
                     },
@@ -529,6 +568,43 @@ fun TaskEditorSheet(
                         .testTag("editor_save_button")
                 ) {
                     Text(stringResource(R.string.action_save))
+                }
+            }
+
+            // Non-swipe Move to Tomorrow + Delete actions for existing entries
+            if (!isNew) {
+                if (onMoveToTomorrow != null && initialItem.parsedDueDate != null && !initialItem.isCompleted) {
+                    OutlinedButton(
+                        onClick = { onMoveToTomorrow(initialItem) },
+                        border = BorderStroke(1.dp, colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("editor_move_tomorrow_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ScheduleSend,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Move to Tomorrow")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { onDelete(initialItem) },
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_delete_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Delete Task")
                 }
             }
         }
@@ -571,6 +647,7 @@ private fun EditorSectionLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { heading() }
     )
 }

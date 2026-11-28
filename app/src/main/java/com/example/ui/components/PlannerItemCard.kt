@@ -17,13 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,10 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.CapacityCalculator
 import com.example.domain.model.ItemType
 import com.example.domain.model.PlannerItem
@@ -52,6 +58,7 @@ import com.example.domain.model.Priority
 import com.example.domain.model.RepeatRule
 import com.example.ui.theme.TabularMonoSmall
 import java.time.LocalDate
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -82,9 +89,50 @@ fun SwipeablePlannerItemCard(
         }
     )
 
+    val accessibilityActions = buildList {
+        add(
+            CustomAccessibilityAction(
+                label = if (item.isCompleted) {
+                    "Mark ${item.title} active"
+                } else {
+                    "Complete ${item.title}"
+                }
+            ) {
+                onToggleComplete()
+                true
+            }
+        )
+        add(
+            CustomAccessibilityAction(
+                label = "Move ${item.title} to tomorrow"
+            ) {
+                onDeferToTomorrow()
+                true
+            }
+        )
+        if (!item.isCompleted) {
+            add(
+                CustomAccessibilityAction(
+                    label = if (item.isPinnedTop3) {
+                        "Unpin ${item.title} from Top 3"
+                    } else {
+                        "Pin ${item.title} to Top 3"
+                    }
+                ) {
+                    onTogglePin()
+                    true
+                }
+            )
+        }
+    }
+
     SwipeToDismissBox(
         state = swipeState,
-        modifier = modifier.testTag("planner_item_card_${item.id}"),
+        modifier = modifier
+            .semantics {
+                customActions = accessibilityActions
+            }
+            .testTag("planner_item_card_${item.id}"),
         backgroundContent = {
             val direction = swipeState.dismissDirection
             val isStartToEnd = direction == SwipeToDismissBoxValue.StartToEnd
@@ -99,12 +147,14 @@ fun SwipeablePlannerItemCard(
                 colorScheme.onSecondaryContainer
             }
 
+            // Hidden from screen readers so TalkBack uses the explicit customActions instead
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(MaterialTheme.shapes.medium)
                     .background(bgColor)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 20.dp)
+                    .clearAndSetSemantics {},
                 contentAlignment = if (isStartToEnd) Alignment.CenterStart else Alignment.CenterEnd
             ) {
                 Row(
@@ -114,7 +164,7 @@ fun SwipeablePlannerItemCard(
                     if (isStartToEnd) {
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = "Complete",
+                            contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -133,7 +183,7 @@ fun SwipeablePlannerItemCard(
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ScheduleSend,
-                            contentDescription = "Move to tomorrow",
+                            contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -166,18 +216,21 @@ fun PlannerItemCardContent(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val isOverdue = item.parsedDueDate?.isBefore(todayDate) == true && !item.isCompleted
+    val isCarriedOver = item.parsedDueDate?.isBefore(todayDate) == true && !item.isCompleted
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(
+                onClickLabel = "Edit ${item.title}",
+                onClick = onClick
+            ),
         shape = MaterialTheme.shapes.medium,
         color = if (item.isCompleted) colorScheme.surfaceVariant.copy(alpha = 0.7f) else colorScheme.surface,
         border = BorderStroke(
             width = if (item.priority == Priority.HIGH && !item.isCompleted) 1.25.dp else 1.dp,
             color = if (item.priority == Priority.HIGH && !item.isCompleted) {
-                colorScheme.onSurface.copy(alpha = 0.7f)
+                colorScheme.onSurface.copy(alpha = 0.75f)
             } else {
                 colorScheme.outline
             }
@@ -186,14 +239,13 @@ fun PlannerItemCardContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Left Leading Control (Task checkbox / Event clock / Note dash)
+            // Left Leading Control (full 48dp x 48dp touch target)
             IconButton(
                 onClick = onToggleComplete,
                 modifier = Modifier
-                    .size(40.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("toggle_complete_${item.id}")
             ) {
@@ -206,21 +258,33 @@ fun PlannerItemCardContent(
                 Icon(
                     imageVector = icon,
                     contentDescription = when (item.type) {
-                        ItemType.NOTE -> "Quick note"
-                        ItemType.EVENT -> if (item.isCompleted) "Event done" else "Complete event"
-                        ItemType.TASK -> if (item.isCompleted) "Mark incomplete" else "Complete task"
+                        ItemType.NOTE -> if (item.isCompleted) {
+                            "Restore quick note ${item.title}"
+                        } else {
+                            "Mark quick note ${item.title} done"
+                        }
+                        ItemType.EVENT -> if (item.isCompleted) {
+                            "Mark event ${item.title} active"
+                        } else {
+                            "Complete event ${item.title}"
+                        }
+                        ItemType.TASK -> if (item.isCompleted) {
+                            "Mark task ${item.title} active"
+                        } else {
+                            "Complete task ${item.title}"
+                        }
                     },
                     tint = if (item.isCompleted) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(2.dp))
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(top = 4.dp),
+                    .padding(top = 8.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
@@ -228,7 +292,7 @@ fun PlannerItemCardContent(
                     style = MaterialTheme.typography.titleMedium,
                     color = if (item.isCompleted) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                     textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -237,16 +301,23 @@ fun PlannerItemCardContent(
                         text = item.notes,
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Compact Monochrome Metadata Badges
+                // Compact Monochrome Metadata Badges (merged into one plain-English TalkBack summary)
                 FlowRow(
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = AccessibilityDescriptions.itemMetadataSummary(item, todayDate)
+                    },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (item.isSample) {
+                        MetaPill(text = "SAMPLE", emphasized = true)
+                    }
+
                     // Duration or 0m Note badge
                     MetaPill(
                         text = if (item.type == ItemType.NOTE) {
@@ -265,13 +336,13 @@ fun PlannerItemCardContent(
                     // Priority badge
                     if (item.priority != Priority.MEDIUM) {
                         MetaPill(
-                            text = item.priority.label.uppercase(),
+                            text = item.priority.label.uppercase(Locale.getDefault()),
                             emphasized = item.priority == Priority.HIGH
                         )
                     }
 
-                    // Overdue indicator
-                    if (isOverdue) {
+                    // Carried over indicator
+                    if (isCarriedOver) {
                         MetaPill(text = "CARRIED OVER", emphasized = true)
                     }
 
@@ -292,13 +363,13 @@ fun PlannerItemCardContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Repeat,
-                                contentDescription = "Repeating",
+                                contentDescription = null,
                                 modifier = Modifier.size(11.dp),
                                 tint = colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = item.repeatRule.label.uppercase(),
+                                text = item.repeatRule.label.uppercase(Locale.getDefault()),
                                 style = TabularMonoSmall,
                                 color = colorScheme.onSurfaceVariant
                             )
@@ -321,13 +392,16 @@ fun PlannerItemCardContent(
                 IconButton(
                     onClick = onTogglePin,
                     modifier = Modifier
-                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .testTag("pin_button_${item.id}")
                 ) {
                     Icon(
                         imageVector = if (item.isPinnedTop3) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (item.isPinnedTop3) "Unpin from Top 3" else "Pin to Top 3",
+                        contentDescription = if (item.isPinnedTop3) {
+                            "Unpin ${item.title} from Top 3"
+                        } else {
+                            "Pin ${item.title} to Top 3"
+                        },
                         tint = if (item.isPinnedTop3) colorScheme.secondary else colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )

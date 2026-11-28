@@ -24,10 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.CapacityCalculator
 import com.example.domain.model.ItemType
 import com.example.domain.model.PlannerItem
@@ -70,13 +74,17 @@ fun TopThreeBox(
                     Text(
                         text = stringResource(R.string.today_top_three_title),
                         style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurface
+                        color = colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
                 Text(
                     text = "${pinnedItems.size}/3",
                     style = TabularMonoSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics {
+                        contentDescription = AccessibilityDescriptions.topThreeHeaderDescription(pinnedItems.size)
+                    }
                 )
             }
 
@@ -99,17 +107,18 @@ fun TopThreeBox(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onItemClick(item) }
-                                .padding(vertical = 6.dp)
+                                .clickable(
+                                    onClickLabel = "Edit priority ${item.title}",
+                                    onClick = { onItemClick(item) }
+                                )
+                                .padding(vertical = 4.dp)
                                 .testTag("top_three_item_${item.id}"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             IconButton(
                                 onClick = { onToggleComplete(item) },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .minimumInteractiveComponentSize()
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = if (item.isCompleted) {
@@ -117,7 +126,11 @@ fun TopThreeBox(
                                     } else {
                                         Icons.Outlined.CheckBoxOutlineBlank
                                     },
-                                    contentDescription = if (item.isCompleted) "Mark active" else "Complete priority",
+                                    contentDescription = if (item.isCompleted) {
+                                        "Mark priority ${item.title} active"
+                                    } else {
+                                        "Complete priority ${item.title}"
+                                    },
                                     tint = if (item.isCompleted) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -129,10 +142,13 @@ fun TopThreeBox(
                                     style = MaterialTheme.typography.titleMedium,
                                     color = if (item.isCompleted) colorScheme.onSurfaceVariant else colorScheme.onSurface,
                                     textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                                    maxLines = 2,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val meta = buildString {
+                                    if (item.isSample) {
+                                        append("SAMPLE • ")
+                                    }
                                     item.formattedTime()?.let { append("$it • ") }
                                     if (item.type != ItemType.NOTE) {
                                         append(CapacityCalculator.formatDurationCompact(item.effectiveMinutes))
@@ -143,25 +159,41 @@ fun TopThreeBox(
                                         append(" • ↻${item.deferredCount}")
                                     }
                                 }
+                                val spokenMeta = buildString {
+                                    if (item.isSample) {
+                                        append("Sample item, ")
+                                    }
+                                    item.formattedTime()?.let { append("at $it, ") }
+                                    if (item.type != ItemType.NOTE) {
+                                        append(AccessibilityDescriptions.formatSpokenDuration(item.effectiveMinutes))
+                                    } else {
+                                        append("Quick note, 0 minutes")
+                                    }
+                                    if (item.deferredCount > 0) {
+                                        append(", ${AccessibilityDescriptions.deferredCountDescription(item.deferredCount)}")
+                                    }
+                                }
                                 Text(
                                     text = meta,
                                     style = TabularMonoSmall,
-                                    color = colorScheme.onSurfaceVariant
+                                    color = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = spokenMeta
+                                    }
                                 )
                             }
 
                             IconButton(
                                 onClick = { onUnpin(item) },
                                 modifier = Modifier
-                                    .size(36.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("unpin_top_three_${item.id}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.PushPin,
-                                    contentDescription = "Unpin from Top 3",
+                                    contentDescription = "Unpin ${item.title} from Top 3",
                                     tint = colorScheme.secondary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }

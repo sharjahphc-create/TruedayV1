@@ -7,6 +7,7 @@ import com.example.domain.model.DayTemplate
 import com.example.domain.model.ItemType
 import com.example.domain.model.PlannerItem
 import com.example.domain.model.UserSettings
+import com.example.domain.model.WeekdayCapacity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,12 +24,13 @@ data class TrueDayBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val appIdentifier: String = APP_IDENTIFIER,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
-    val settings: UserSettings = UserSettings(),
+    val settings: UserSettings = UserSettings(weekdayCapacity = WeekdayCapacity.default()),
     val items: List<PlannerItem> = emptyList(),
     val templates: List<DayTemplate> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val MIN_SUPPORTED_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
         const val APP_IDENTIFIER = "TrueDay"
     }
 }
@@ -51,15 +53,12 @@ class BackupManager @Inject constructor(
         templates: List<DayTemplate>
     ): Result<BackupSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val payload = TrueDayBackupPayload(
-                schemaVersion = TrueDayBackupPayload.CURRENT_SCHEMA_VERSION,
-                appIdentifier = TrueDayBackupPayload.APP_IDENTIFIER,
-                exportedAtEpochMs = System.currentTimeMillis(),
+            val encoded = encodeBackup(
                 settings = settings,
                 items = items,
-                templates = templates
+                templates = templates,
+                json = json
             )
-            val encoded = json.encodeToString(payload)
             context.contentResolver.openOutputStream(uri)?.use { stream ->
                 stream.write(encoded.toByteArray(Charsets.UTF_8))
                 stream.flush()
@@ -75,6 +74,42 @@ class BackupManager @Inject constructor(
                 stream.bufferedReader(Charsets.UTF_8).readText()
             } ?: error("Could not open selected file for reading.")
 
+            parseAndValidateJson(rawText, json).getOrThrow()
+        }
+    }
+
+    companion object {
+        private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MB guardrail
+
+        fun encodeBackup(
+            settings: UserSettings,
+            items: List<PlannerItem>,
+            templates: List<DayTemplate>,
+            json: Json
+        ): String {
+            val normalizedCapacity = settings.effectiveWeekdayCapacity.clamped(
+                CapacityCalculator.MIN_AVAILABLE_MINUTES,
+                CapacityCalculator.MAX_AVAILABLE_MINUTES
+            )
+            val normalizedSettings = settings.copy(
+                availableMinutes = normalizedCapacity.monday,
+                weekdayCapacity = normalizedCapacity
+            )
+            val payload = TrueDayBackupPayload(
+                schemaVersion = TrueDayBackupPayload.CURRENT_SCHEMA_VERSION,
+                appIdentifier = TrueDayBackupPayload.APP_IDENTIFIER,
+                exportedAtEpochMs = System.currentTimeMillis(),
+                settings = normalizedSettings,
+                items = items,
+                templates = templates
+            )
+            return json.encodeToString(payload)
+        }
+
+        fun parseAndValidateJson(
+            rawText: String,
+            json: Json
+        ): Result<TrueDayBackupPayload> = runCatching {
             if (rawText.isBlank()) {
                 error("Selected JSON file is empty.")
             }
@@ -91,7 +126,7 @@ class BackupManager @Inject constructor(
             if (parsed.appIdentifier != TrueDayBackupPayload.APP_IDENTIFIER) {
                 error("Unrecognized backup format. Expected a TrueDay backup file.")
             }
-            if (parsed.schemaVersion != TrueDayBackupPayload.CURRENT_SCHEMA_VERSION) {
+            if (parsed.schemaVersion !in TrueDayBackupPayload.MIN_SUPPORTED_SCHEMA_VERSION..TrueDayBackupPayload.CURRENT_SCHEMA_VERSION) {
                 error("Unsupported backup schema version (${parsed.schemaVersion}).")
             }
 
@@ -111,7 +146,7 @@ class BackupManager @Inject constructor(
                 }
                 item.copy(
                     title = item.title.trim(),
-                    durationMinutes = if (item.type == ItemType.NOTE) 0 else item.durationMinutes.coerceIn(1, 480),
+                    durationMinutes = if (item.type == ItemType.NOTE) 0 else item.durationMinutes.coerceIn(0, 480),
                     deferredCount = item.deferredCount.coerceAtLeast(0)
                 )
             }
@@ -125,17 +160,28 @@ class BackupManager @Inject constructor(
                     items = template.items.filter { it.title.isNotBlank() }.map { spec ->
                         spec.copy(
                             title = spec.title.trim(),
-                            durationMinutes = if (spec.type == ItemType.NOTE) 0 else spec.durationMinutes.coerceIn(1, 480)
+                            durationMinutes = if (spec.type == ItemType.NOTE) 0 else spec.durationMinutes.coerceIn(0, 480)
                         )
                     }
                 )
             }
 
+            // Both v1 single-value backups (weekdayCapacity == null) and v2 7-weekday backups
+            // resolve cleanly into clamped 7-weekday capacity while tolerating missing fields.
+            val clampedLegacy = parsed.settings.availableMinutes.coerceIn(
+                CapacityCalculator.MIN_AVAILABLE_MINUTES,
+                CapacityCalculator.MAX_AVAILABLE_MINUTES
+            )
+            val resolvedCapacity = (
+                parsed.settings.weekdayCapacity ?: WeekdayCapacity.uniform(clampedLegacy)
+            ).clamped(
+                CapacityCalculator.MIN_AVAILABLE_MINUTES,
+                CapacityCalculator.MAX_AVAILABLE_MINUTES
+            )
+
             val sanitizedSettings = parsed.settings.copy(
-                availableMinutes = parsed.settings.availableMinutes.coerceIn(
-                    CapacityCalculator.MIN_AVAILABLE_MINUTES,
-                    CapacityCalculator.MAX_AVAILABLE_MINUTES
-                )
+                availableMinutes = resolvedCapacity.monday,
+                weekdayCapacity = resolvedCapacity
             )
 
             parsed.copy(
@@ -144,9 +190,5 @@ class BackupManager @Inject constructor(
                 templates = sanitizedTemplates
             )
         }
-    }
-
-    companion object {
-        private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MB guardrail
     }
 }

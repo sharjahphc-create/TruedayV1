@@ -8,17 +8,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.automirrored.outlined.ScheduleSend
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,8 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.CapacityCalculator
 import com.example.domain.model.DayTemplate
 import com.example.domain.model.PlannerItem
@@ -94,14 +101,21 @@ fun OneInOneOutBottomSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp),
+                    .heightIn(max = 260.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = prompt.swapCandidates, key = { it.id }) { candidate ->
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSwapExisting(candidate) }
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Move ${candidate.title} to tomorrow",
+                                onClick = { onSwapExisting(candidate) }
+                            )
+                            .clearAndSetSemantics {
+                                contentDescription = "Move ${candidate.title} to tomorrow, ${AccessibilityDescriptions.formatSpokenDuration(candidate.effectiveMinutes)}, ${candidate.priority.label} priority"
+                            }
                             .testTag("swap_candidate_${candidate.id}"),
                         shape = MaterialTheme.shapes.small,
                         color = colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -127,7 +141,7 @@ fun OneInOneOutBottomSheet(
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.ScheduleSend,
-                                contentDescription = "Move to tomorrow",
+                                contentDescription = null,
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -197,7 +211,7 @@ fun BalanceMyDayBottomSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .heightIn(max = 240.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = suggestions, key = { it.id }) { item ->
@@ -205,8 +219,15 @@ fun BalanceMyDayBottomSheet(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
+                            .toggleable(
+                                value = checked,
+                                role = Role.Checkbox,
+                                onValueChange = { isChecked ->
+                                    selectedIds = if (isChecked) selectedIds + item.id else selectedIds - item.id
+                                }
+                            )
+                            .semantics {
+                                contentDescription = "${item.title}, ${AccessibilityDescriptions.formatSpokenDuration(item.effectiveMinutes)}, ${item.priority.label} priority"
                             },
                         shape = MaterialTheme.shapes.small,
                         color = if (checked) colorScheme.secondaryContainer.copy(alpha = 0.45f) else colorScheme.surface,
@@ -215,13 +236,13 @@ fun BalanceMyDayBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = if (checked) Icons.Filled.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                                contentDescription = if (checked) "Selected" else "Not selected"
+                                contentDescription = null
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(text = item.title, style = MaterialTheme.typography.titleMedium)
@@ -274,7 +295,7 @@ fun DeferredReflectionDialog(
         onDismissRequest = onKeep,
         title = {
             Text(
-                text = "Postponed ${item.deferredCount} times (↻${item.deferredCount})",
+                text = "Postponed ${item.deferredCount} times",
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -400,14 +421,17 @@ fun ApplyTemplateBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp),
+                        .heightIn(max = 280.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(items = templates, key = { it.id }) { template ->
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onApply(template) },
+                                .clickable(
+                                    onClickLabel = "Apply template ${template.name}",
+                                    onClick = { onApply(template) }
+                                ),
                             shape = MaterialTheme.shapes.small,
                             color = colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             border = BorderStroke(1.dp, colorScheme.outline)
@@ -437,7 +461,10 @@ fun ApplyTemplateBottomSheet(
                                         Text(
                                             text = "${template.items.size} items · ${CapacityCalculator.formatDurationCompact(template.totalMinutes)}",
                                             style = TabularMonoSmall,
-                                            color = colorScheme.onSurfaceVariant
+                                            color = colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "${template.items.size} items, ${AccessibilityDescriptions.formatSpokenDuration(template.totalMinutes)}"
+                                            }
                                         )
                                     }
                                 }
@@ -447,7 +474,7 @@ fun ApplyTemplateBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Delete,
-                                        contentDescription = "Delete template",
+                                        contentDescription = "Delete template ${template.name}",
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }

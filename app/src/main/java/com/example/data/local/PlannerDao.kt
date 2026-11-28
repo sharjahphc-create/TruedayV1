@@ -20,6 +20,13 @@ interface PlannerDao {
     )
     fun observeItemsInDateRange(startIso: String, endIso: String): Flow<List<PlannerItemEntity>>
 
+    @Query(
+        "SELECT * FROM planner_items " +
+            "WHERE dueDateIso IS NULL AND isCompleted = 0 AND repeatRule = 'NONE' " +
+            "ORDER BY createdAtEpochMs DESC"
+    )
+    fun observeUnscheduledInboxItems(): Flow<List<PlannerItemEntity>>
+
     @Query("SELECT * FROM planner_items ORDER BY createdAtEpochMs ASC")
     suspend fun getAllItemsSnapshot(): List<PlannerItemEntity>
 
@@ -34,6 +41,15 @@ interface PlannerDao {
 
     @Query("DELETE FROM planner_items WHERE id = :id")
     suspend fun deleteItemById(id: String)
+
+    @Query("DELETE FROM planner_items WHERE id IN (:ids)")
+    suspend fun deleteItemsByIds(ids: List<String>)
+
+    @Query("SELECT * FROM planner_items WHERE isSample = 1 ORDER BY createdAtEpochMs ASC")
+    suspend fun getSampleItemsSnapshot(): List<PlannerItemEntity>
+
+    @Query("DELETE FROM planner_items WHERE isSample = 1")
+    suspend fun deleteSampleItems()
 
     @Query("DELETE FROM planner_items")
     suspend fun clearAll()

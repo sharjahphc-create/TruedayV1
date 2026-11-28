@@ -74,6 +74,7 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.TodayRoute
 import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.LockScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.theme.TrueDayTheme
@@ -233,6 +234,17 @@ private fun TrueDayRoot(
             return@TrueDayTheme
         }
 
+        if (uiState.showOnboarding) {
+            OnboardingScreen(
+                todayDate = uiState.todayDate,
+                initialAvailableMinutes = uiState.settings.availableMinutesFor(uiState.todayDate),
+                isReplay = uiState.isReplayingOnboarding,
+                onSkip = viewModel::skipOnboarding,
+                onFinish = viewModel::finishOnboarding
+            )
+            return@TrueDayTheme
+        }
+
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentDestination = backStackEntry?.destination
@@ -299,7 +311,7 @@ private fun TrueDayRoot(
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
+                                                contentDescription = null
                                             )
                                         },
                                         label = { Text(stringResource(dest.labelRes)) },
@@ -329,7 +341,7 @@ private fun TrueDayRoot(
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
+                                            contentDescription = null
                                         )
                                     },
                                     label = { Text(stringResource(dest.labelRes)) },
@@ -359,6 +371,7 @@ private fun TrueDayRoot(
                                 onToggleRoughDayMode = viewModel::toggleRoughDayMode,
                                 onBalanceMyDay = viewModel::openBalanceMyDaySheet,
                                 onMoveAllUnfinishedToTomorrow = viewModel::moveAllUnfinishedToTomorrow,
+                                onClearCompleted = viewModel::clearCompletedForSelectedDay,
                                 onSaveTemplate = viewModel::openSaveTemplateDialog,
                                 onApplyTemplate = viewModel::openApplyTemplateSheet,
                                 onQuickAdd = viewModel::submitQuickAdd,
@@ -367,6 +380,8 @@ private fun TrueDayRoot(
                                 onToggleComplete = viewModel::toggleComplete,
                                 onDeferToTomorrow = viewModel::deferItemToTomorrow,
                                 onTogglePin = viewModel::togglePinTop3,
+                                onClearSampleItems = viewModel::clearSampleItems,
+                                onDismissQuickAddHint = viewModel::dismissQuickAddHint,
                                 onNotificationPermissionDenied = {
                                     viewModel.notifyMessage(
                                         "Notification permission denied — item saved without alert."
@@ -383,11 +398,13 @@ private fun TrueDayRoot(
                                 onQuickAddToInbox = viewModel::submitQuickAdd,
                                 onOpenFullEditor = { viewModel.openNewItemEditor(null) },
                                 onMoveToToday = viewModel::moveItemToToday,
-                                onToggleComplete = viewModel::toggleComplete,
+                                onScheduleToDate = viewModel::scheduleItemToDate,
+                                onUpdateDuration = viewModel::updateItemDuration,
                                 onEditItem = { viewModel.openEditItemEditor(it) },
                                 onApplyTemplate = viewModel::applyTemplateToToday,
                                 onDeleteTemplate = viewModel::deleteTemplate,
                                 onSaveTodayAsTemplate = viewModel::openSaveTemplateDialog,
+                                onDismissQuickAddHint = viewModel::dismissQuickAddHint,
                                 onNotificationPermissionDenied = {
                                     viewModel.notifyMessage(
                                         "Notification permission denied — item saved without alert."
@@ -401,8 +418,8 @@ private fun TrueDayRoot(
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 uiState = uiState,
-                                onDecrementHours = { viewModel.adjustAvailableMinutes(-30) },
-                                onIncrementHours = { viewModel.adjustAvailableMinutes(30) },
+                                onAdjustHoursForDay = viewModel::adjustAvailableMinutesForDay,
+                                onCopyMondayToWeekdays = viewModel::copyMondayToAllWeekdays,
                                 onToggleRealityTax = viewModel::toggleRealityTax,
                                 onToggleRoughDayMode = viewModel::toggleRoughDayMode,
                                 onSelectThemeMode = viewModel::setThemeMode,
@@ -474,6 +491,7 @@ private fun TrueDayRoot(
                                 onExportJson = viewModel::exportJsonBackup,
                                 onImportJson = viewModel::importJsonBackup,
                                 onExportPdf = viewModel::exportPrintablePdf,
+                                onReplayOnboarding = viewModel::replayOnboardingFromSettings,
                                 onNotifyMessage = viewModel::notifyMessage
                             )
                         }
@@ -492,6 +510,10 @@ private fun TrueDayRoot(
                 onDismiss = viewModel::dismissEditorSheet,
                 onSave = { edited -> viewModel.saveFromEditor(edited, editor.isNew) },
                 onDelete = viewModel::deleteItem,
+                onMoveToTomorrow = { item ->
+                    viewModel.dismissEditorSheet()
+                    viewModel.deferItemToTomorrow(item)
+                },
                 onNotificationPermissionDenied = {
                     viewModel.notifyMessage(
                         "Notification permission denied — reminder saved locally without alert."
@@ -530,7 +552,7 @@ private fun TrueDayRoot(
 
         if (uiState.showSaveTemplateDialog) {
             SaveTemplateDialog(
-                activeItemCount = uiState.todayItems.count { !it.isCompleted },
+                activeItemCount = uiState.todayItems.count { !it.isCompleted && !it.isSample },
                 onConfirm = viewModel::saveCurrentDayAsTemplate,
                 onDismiss = viewModel::dismissSaveTemplateDialog
             )

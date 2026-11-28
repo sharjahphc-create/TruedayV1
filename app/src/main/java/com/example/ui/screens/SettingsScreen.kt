@@ -7,26 +7,33 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Upload
@@ -53,11 +60,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -65,18 +78,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.security.BiometricAuthHelper
 import com.example.data.security.BiometricAvailability
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.CapacityCalculator
 import com.example.domain.model.ThemeMode
 import com.example.ui.theme.TabularMonoMedium
 import com.example.ui.theme.TabularMonoSmall
 import com.example.ui.viewmodel.TrueDayUiState
+import java.time.DayOfWeek
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
 
 @Composable
 fun SettingsScreen(
     uiState: TrueDayUiState,
-    onDecrementHours: () -> Unit,
-    onIncrementHours: () -> Unit,
+    onAdjustHoursForDay: (DayOfWeek, Int) -> Unit,
+    onCopyMondayToWeekdays: () -> Unit,
     onToggleRealityTax: (Boolean) -> Unit,
     onToggleRoughDayMode: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -89,6 +108,7 @@ fun SettingsScreen(
     onExportJson: (Uri) -> Unit,
     onImportJson: (Uri) -> Unit,
     onExportPdf: (Uri) -> Unit,
+    onReplayOnboarding: () -> Unit = {},
     onNotifyMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -164,39 +184,102 @@ fun SettingsScreen(
 
             // Capacity & Honesty Settings
             SettingsSectionCard(title = stringResource(R.string.settings_section_capacity)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Available Hours by Weekday", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Set your realistic hours for each day (1h to 16h in 30m steps).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DayOfWeek.entries.forEach { day ->
+                        val dayMinutes = settings.availableMinutesFor(day)
+                        val dayName = day.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                        val dayKey = day.name.lowercase(Locale.ROOT)
+                        val isWeekend = day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_weekday_row_$dayKey"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = dayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isWeekend) {
+                                    Text(
+                                        text = "Weekend",
+                                        style = TabularMonoSmall,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onAdjustHoursForDay(day, -CapacityCalculator.STEP_MINUTES) },
+                                    enabled = dayMinutes > CapacityCalculator.MIN_AVAILABLE_MINUTES,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_dec_$dayKey")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Remove,
+                                        contentDescription = "Decrease $dayName hours by 30 minutes"
+                                    )
+                                }
+                                Text(
+                                    text = CapacityCalculator.formatDurationCompact(dayMinutes),
+                                    style = TabularMonoMedium,
+                                    modifier = Modifier
+                                        .semantics {
+                                            contentDescription = "$dayName: ${AccessibilityDescriptions.formatSpokenDuration(dayMinutes)}"
+                                        }
+                                        .testTag("settings_hours_$dayKey")
+                                )
+                                IconButton(
+                                    onClick = { onAdjustHoursForDay(day, CapacityCalculator.STEP_MINUTES) },
+                                    enabled = dayMinutes < CapacityCalculator.MAX_AVAILABLE_MINUTES,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("settings_inc_$dayKey")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Increase $dayName hours by 30 minutes"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onCopyMondayToWeekdays,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_copy_monday_button")
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Default Daily Capacity", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "Adjustable from 1h to 16h in 30m increments.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onDecrementHours,
-                            enabled = settings.availableMinutes > CapacityCalculator.MIN_AVAILABLE_MINUTES,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Outlined.Remove, contentDescription = "Decrease default hours")
-                        }
-                        Text(
-                            text = CapacityCalculator.formatDurationCompact(settings.availableMinutes),
-                            style = TabularMonoMedium
-                        )
-                        IconButton(
-                            onClick = onIncrementHours,
-                            enabled = settings.availableMinutes < CapacityCalculator.MAX_AVAILABLE_MINUTES,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Increase default hours")
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Copy Monday to all weekdays", style = TabularMonoSmall)
                 }
 
                 HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.5f))
@@ -223,9 +306,10 @@ fun SettingsScreen(
             // Appearance
             SettingsSectionCard(title = stringResource(R.string.settings_section_appearance)) {
                 Text("Monochrome Theme", style = MaterialTheme.typography.titleMedium)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -233,7 +317,7 @@ fun SettingsScreen(
                             onClick = { onSelectThemeMode(mode) },
                             label = { Text(mode.label, style = TabularMonoSmall) },
                             modifier = Modifier
-                                .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .testTag("theme_mode_${mode.name.lowercase()}")
                         )
                     }
@@ -242,13 +326,43 @@ fun SettingsScreen(
 
             // Privacy Lock (System Biometrics / Device PIN + Offline App PIN fallback)
             SettingsSectionCard(title = stringResource(R.string.settings_section_privacy)) {
+                val onToggleBiometricLock: (Boolean) -> Unit = { enable ->
+                    if (enable) {
+                        val availability = BiometricAuthHelper.checkAvailability(context)
+                        biometricAvailability = availability
+                        if (availability == BiometricAvailability.AVAILABLE) {
+                            // Verify with real BiometricPrompt immediately before turning ON
+                            onRequestEnableBiometricLock()
+                        } else if (settings.hasAppPin) {
+                            onRequestEnableBiometricLock()
+                        } else {
+                            // Offer immediate App PIN setup OR Android Security Settings enrollment
+                            showPinSetupDialog = true
+                        }
+                    } else {
+                        onRequestDisableBiometricLock()
+                    }
+                }
+
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .toggleable(
+                            value = settings.biometricLockEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleBiometricLock
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("settings_biometric_switch"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -283,24 +397,7 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = settings.biometricLockEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                val availability = BiometricAuthHelper.checkAvailability(context)
-                                biometricAvailability = availability
-                                if (availability == BiometricAvailability.AVAILABLE) {
-                                    // Verify with real BiometricPrompt immediately before turning ON
-                                    onRequestEnableBiometricLock()
-                                } else if (settings.hasAppPin) {
-                                    onRequestEnableBiometricLock()
-                                } else {
-                                    // Offer immediate App PIN setup OR Android Security Settings enrollment
-                                    showPinSetupDialog = true
-                                }
-                            } else {
-                                onRequestDisableBiometricLock()
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_biometric_switch")
+                        onCheckedChange = null
                     )
                 }
 
@@ -440,7 +537,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Offline Guarantee Card
+            // Offline Guarantee & Intro Replay Card
             SettingsSectionCard(title = stringResource(R.string.settings_section_about)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -457,11 +554,36 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
+                            text = stringResource(R.string.app_tagline),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
                             text = "TrueDay declares NO INTERNET permission. Zero accounts, zero servers, zero ads, and zero tracking. Everything stays strictly on your device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.5f))
+
+                OutlinedButton(
+                    onClick = onReplayOnboarding,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_show_intro_again_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Replay,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_show_intro_again),
+                        style = TabularMonoSmall
+                    )
                 }
             }
 
@@ -605,7 +727,8 @@ private fun SettingsSectionCard(
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
-            color = colorScheme.onSurfaceVariant
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() }
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -632,7 +755,17 @@ private fun SettingsSwitchRow(
     testTag: String
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(vertical = 4.dp)
+            .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -650,8 +783,7 @@ private fun SettingsSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
+            onCheckedChange = null
         )
     }
 }

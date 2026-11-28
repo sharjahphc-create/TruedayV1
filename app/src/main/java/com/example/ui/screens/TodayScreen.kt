@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,10 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
@@ -34,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,8 +49,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.CapacityCalculator
@@ -75,6 +84,7 @@ fun TodayScreen(
     onToggleRoughDayMode: (Boolean) -> Unit,
     onBalanceMyDay: () -> Unit,
     onMoveAllUnfinishedToTomorrow: () -> Unit,
+    onClearCompleted: () -> Unit,
     onSaveTemplate: () -> Unit,
     onApplyTemplate: () -> Unit,
     onQuickAdd: (ParsedQuickAdd) -> Unit,
@@ -83,6 +93,8 @@ fun TodayScreen(
     onToggleComplete: (PlannerItem) -> Unit,
     onDeferToTomorrow: (PlannerItem) -> Unit,
     onTogglePin: (PlannerItem) -> Unit,
+    onClearSampleItems: () -> Unit = {},
+    onDismissQuickAddHint: () -> Unit = {},
     onNotificationPermissionDenied: () -> Unit,
     onNotifyMessage: (String) -> Unit = {},
     onBeforeExternalActivity: () -> Unit = {},
@@ -135,24 +147,33 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = formattedDateHeader,
                         style = TabularMonoSmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "TrueDay",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = colorScheme.onBackground
+                        color = colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Prominent Rough Day Mode Toggle
+                    // Prominent Rough Day Mode Toggle (true 48dp touch target + Switch semantics)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (roughDay) colorScheme.inverseSurface else colorScheme.surface,
@@ -161,19 +182,26 @@ fun TodayScreen(
                             color = if (roughDay) colorScheme.inverseSurface else colorScheme.outline
                         ),
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggleRoughDayMode(!roughDay) }
-                            .minimumInteractiveComponentSize()
+                            .toggleable(
+                                value = roughDay,
+                                role = Role.Switch,
+                                onValueChange = onToggleRoughDayMode
+                            )
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "Rough Day Mode, 2 hour cap"
+                            }
                             .testTag("rough_day_toggle")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.HealthAndSafety,
-                                contentDescription = "Toggle Rough Day Mode",
+                                contentDescription = null,
                                 tint = if (roughDay) colorScheme.inverseOnSurface else colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -223,6 +251,18 @@ fun TodayScreen(
                                 modifier = Modifier.testTag("menu_move_unfinished_tomorrow")
                             )
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.today_clear_completed)) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.DeleteSweep, contentDescription = null)
+                                },
+                                enabled = uiState.todayItems.any { it.isCompleted },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onClearCompleted()
+                                },
+                                modifier = Modifier.testTag("menu_clear_completed")
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.today_save_as_template)) },
                                 leadingIcon = {
                                     Icon(Icons.Outlined.BookmarkAdd, contentDescription = null)
@@ -244,6 +284,19 @@ fun TodayScreen(
                                 },
                                 modifier = Modifier.testTag("menu_apply_template")
                             )
+                            if (uiState.hasSampleItems) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.today_clear_samples)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.DeleteSweep, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        overflowExpanded = false
+                                        onClearSampleItems()
+                                    },
+                                    modifier = Modifier.testTag("menu_clear_samples")
+                                )
+                            }
                         }
                     }
                 }
@@ -271,8 +324,18 @@ fun TodayScreen(
             ) {
                 // Headline Realistic Day Bar
                 item(key = "realistic_day_bar") {
+                    val barDayLabel = remember(uiState.selectedDate, uiState.todayDate) {
+                        if (uiState.isViewingToday) {
+                            "TODAY"
+                        } else {
+                            uiState.selectedDate.dayOfWeek
+                                .getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
+                                .uppercase(Locale.getDefault())
+                        }
+                    }
                     RealisticDayBar(
                         metrics = uiState.capacity,
+                        dayLabel = barDayLabel,
                         onDecrementHours = onDecrementHours,
                         onIncrementHours = onIncrementHours,
                         onToggleRealityTax = onToggleRealityTax,
@@ -295,6 +358,52 @@ fun TodayScreen(
                                 color = colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
+                        }
+                    }
+                }
+
+                // Sample tasks banner with one-tap clear action
+                if (uiState.hasSampleItems) {
+                    item(key = "sample_tasks_banner") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sample_tasks_banner"),
+                            shape = MaterialTheme.shapes.small,
+                            color = colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, colorScheme.outline)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (uiState.sampleItemCount == 1) {
+                                        "1 sample task active"
+                                    } else {
+                                        "${uiState.sampleItemCount} sample tasks active"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onClearSampleItems,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("clear_samples_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.today_clear_samples_short),
+                                        style = TabularMonoSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -446,12 +555,12 @@ fun TodayScreen(
                         }
                         Text(
                             text = if (uiState.isViewingToday) {
-                                "Swipe right to complete · Swipe left to move to tomorrow"
+                                "Swipe or tap any item to complete or move to tomorrow"
                             } else {
-                                "Swipe right to complete · Swipe left to move to next day"
+                                "Swipe or tap any item to complete or move to next day"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            color = colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -459,13 +568,16 @@ fun TodayScreen(
                 }
             }
 
-            // Docked Rapid-Logging Quick-Add Bar (defaults new items to selectedDate)
+            // Docked Quick-Add Bar (plain text first, optional shortcuts)
             QuickAddBar(
                 defaultDate = uiState.selectedDate,
                 todayDate = uiState.todayDate,
                 onSubmit = onQuickAdd,
                 onOpenFullEditor = onOpenFullEditor,
                 onNotificationPermissionDenied = onNotificationPermissionDenied,
+                showQuickAddHint = uiState.settings.showQuickAddHint,
+                symbolShortcutUseCount = uiState.settings.symbolShortcutUseCount,
+                onDismissQuickAddHint = onDismissQuickAddHint,
                 onNotifyMessage = onNotifyMessage,
                 onBeforeExternalActivity = onBeforeExternalActivity,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -479,6 +591,10 @@ private fun SectionHeader(title: String, count: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                heading()
+                contentDescription = "$title, $count"
+            }
             .padding(top = 8.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

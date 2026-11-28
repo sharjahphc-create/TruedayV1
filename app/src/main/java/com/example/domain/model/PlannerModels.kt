@@ -62,7 +62,8 @@ data class PlannerItem(
     val isCompleted: Boolean = false,
     val deferredCount: Int = 0,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val completedAtEpochMs: Long? = null
+    val completedAtEpochMs: Long? = null,
+    val isSample: Boolean = false
 ) {
     val effectiveMinutes: Int
         get() = if (type == ItemType.NOTE) 0 else durationMinutes.coerceIn(0, 480)
@@ -75,6 +76,73 @@ data class PlannerItem(
 
     fun formattedTime(): String? = parsedScheduledTime?.let {
         runCatching { it.format(DateTimeFormatter.ofPattern("h:mm a")) }.getOrNull()
+    }
+}
+
+/** Excludes optional onboarding sample tasks so they never enter templates, learning, or statistics. */
+fun List<PlannerItem>.excludingSamples(): List<PlannerItem> = filterNot { it.isSample }
+
+object OnboardingPolicy {
+    fun shouldShowOnboarding(
+        hasCompletedOnboarding: Boolean,
+        existingItemCount: Int,
+        existingTemplateCount: Int,
+        isReplayRequested: Boolean
+    ): Boolean {
+        if (isReplayRequested) return true
+        if (hasCompletedOnboarding) return false
+        if (existingItemCount > 0 || existingTemplateCount > 0) return false
+        return true
+    }
+}
+
+object SampleTasksFactory {
+    const val SAMPLE_ID_1 = "sample_task_1"
+    const val SAMPLE_ID_2 = "sample_task_2"
+    const val SAMPLE_ID_3 = "sample_task_3"
+
+    fun createSampleItems(today: LocalDate): List<PlannerItem> {
+        val todayIso = today.toString()
+        val now = System.currentTimeMillis()
+        return listOf(
+            PlannerItem(
+                id = SAMPLE_ID_1,
+                title = "Draft weekly priorities",
+                notes = "Sample task — pinned to Top 3. Tap to edit, or clear all samples in one tap.",
+                type = ItemType.TASK,
+                dueDateIso = todayIso,
+                priority = Priority.HIGH,
+                durationMinutes = 60,
+                isPinnedTop3 = true,
+                createdAtEpochMs = now,
+                isSample = true
+            ),
+            PlannerItem(
+                id = SAMPLE_ID_2,
+                title = "Midday walk & lunch break",
+                notes = "Sample event — notice how scheduled items fill the Realistic Day Bar.",
+                type = ItemType.EVENT,
+                dueDateIso = todayIso,
+                scheduledTimeIso = "12:30",
+                priority = Priority.MEDIUM,
+                durationMinutes = 30,
+                isPinnedTop3 = false,
+                createdAtEpochMs = now + 1,
+                isSample = true
+            ),
+            PlannerItem(
+                id = SAMPLE_ID_3,
+                title = "Reply to quick messages",
+                notes = "Sample task — swipe right to complete or swipe left to move to tomorrow.",
+                type = ItemType.TASK,
+                dueDateIso = todayIso,
+                priority = Priority.LOW,
+                durationMinutes = 15,
+                isPinnedTop3 = false,
+                createdAtEpochMs = now + 2,
+                isSample = true
+            )
+        )
     }
 }
 
@@ -103,17 +171,102 @@ data class DayTemplate(
 }
 
 @Serializable
+data class WeekdayCapacity(
+    val monday: Int = DEFAULT_WEEKDAY_MINUTES,
+    val tuesday: Int = DEFAULT_WEEKDAY_MINUTES,
+    val wednesday: Int = DEFAULT_WEEKDAY_MINUTES,
+    val thursday: Int = DEFAULT_WEEKDAY_MINUTES,
+    val friday: Int = DEFAULT_WEEKDAY_MINUTES,
+    val saturday: Int = DEFAULT_WEEKEND_MINUTES,
+    val sunday: Int = DEFAULT_WEEKEND_MINUTES
+) {
+    fun minutesFor(dayOfWeek: java.time.DayOfWeek): Int = when (dayOfWeek) {
+        java.time.DayOfWeek.MONDAY -> monday
+        java.time.DayOfWeek.TUESDAY -> tuesday
+        java.time.DayOfWeek.WEDNESDAY -> wednesday
+        java.time.DayOfWeek.THURSDAY -> thursday
+        java.time.DayOfWeek.FRIDAY -> friday
+        java.time.DayOfWeek.SATURDAY -> saturday
+        java.time.DayOfWeek.SUNDAY -> sunday
+    }
+
+    fun withDay(dayOfWeek: java.time.DayOfWeek, minutes: Int): WeekdayCapacity = when (dayOfWeek) {
+        java.time.DayOfWeek.MONDAY -> copy(monday = minutes)
+        java.time.DayOfWeek.TUESDAY -> copy(tuesday = minutes)
+        java.time.DayOfWeek.WEDNESDAY -> copy(wednesday = minutes)
+        java.time.DayOfWeek.THURSDAY -> copy(thursday = minutes)
+        java.time.DayOfWeek.FRIDAY -> copy(friday = minutes)
+        java.time.DayOfWeek.SATURDAY -> copy(saturday = minutes)
+        java.time.DayOfWeek.SUNDAY -> copy(sunday = minutes)
+    }
+
+    fun copyMondayToAllWeekdays(): WeekdayCapacity = copy(
+        tuesday = monday,
+        wednesday = monday,
+        thursday = monday,
+        friday = monday
+    )
+
+    fun clamped(minMinutes: Int, maxMinutes: Int): WeekdayCapacity = WeekdayCapacity(
+        monday = monday.coerceIn(minMinutes, maxMinutes),
+        tuesday = tuesday.coerceIn(minMinutes, maxMinutes),
+        wednesday = wednesday.coerceIn(minMinutes, maxMinutes),
+        thursday = thursday.coerceIn(minMinutes, maxMinutes),
+        friday = friday.coerceIn(minMinutes, maxMinutes),
+        saturday = saturday.coerceIn(minMinutes, maxMinutes),
+        sunday = sunday.coerceIn(minMinutes, maxMinutes)
+    )
+
+    companion object {
+        const val DEFAULT_WEEKDAY_MINUTES = 360 // 6h Mon-Fri
+        const val DEFAULT_WEEKEND_MINUTES = 180 // 3h Sat-Sun
+
+        fun default(): WeekdayCapacity = WeekdayCapacity()
+
+        fun uniform(minutes: Int): WeekdayCapacity = WeekdayCapacity(
+            monday = minutes,
+            tuesday = minutes,
+            wednesday = minutes,
+            thursday = minutes,
+            friday = minutes,
+            saturday = minutes,
+            sunday = minutes
+        )
+    }
+}
+
+@Serializable
 data class UserSettings(
-    val availableMinutes: Int = 360, // Default 6h (60..960 in 30m steps)
+    val availableMinutes: Int = WeekdayCapacity.DEFAULT_WEEKDAY_MINUTES, // Legacy single-value field for backward compatibility
+    val weekdayCapacity: WeekdayCapacity? = null,
     val realityTaxEnabled: Boolean = true,
     val roughDayModeEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val biometricLockEnabled: Boolean = false,
     val appPinHash: String? = null,
-    val appPinSalt: String? = null
+    val appPinSalt: String? = null,
+    val hasCompletedOnboarding: Boolean = false,
+    val symbolShortcutUseCount: Int = 0,
+    val quickAddHintDismissed: Boolean = false
 ) {
+    val effectiveWeekdayCapacity: WeekdayCapacity
+        get() = weekdayCapacity ?: WeekdayCapacity.uniform(availableMinutes)
+
+    fun availableMinutesFor(dayOfWeek: java.time.DayOfWeek): Int =
+        effectiveWeekdayCapacity.minutesFor(dayOfWeek)
+
+    fun availableMinutesFor(date: LocalDate): Int =
+        availableMinutesFor(date.dayOfWeek)
+
     val hasAppPin: Boolean
         get() = !appPinHash.isNullOrBlank() && !appPinSalt.isNullOrBlank()
+
+    val showQuickAddHint: Boolean
+        get() = !quickAddHintDismissed && symbolShortcutUseCount < QUICK_ADD_HINT_MAX_SYMBOL_USES
+
+    companion object {
+        const val QUICK_ADD_HINT_MAX_SYMBOL_USES = 3
+    }
 }
 
 data class DayCapacityMetrics(

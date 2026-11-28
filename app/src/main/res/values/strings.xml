@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">TrueDay</string>
-    <string name="app_tagline">A planner that tells you the truth about your day.</string>
+    <string name="app_tagline">A calmer way to plan a realistic day.</string>
 
     <!-- Navigation -->
     <string name="nav_today">Today</string>
@@ -17,26 +17,46 @@
     <string name="today_within_capacity_title">Realistic schedule</string>
     <string name="today_reality_tax_label">Reality Tax (+15%)</string>
     <string name="today_move_unfinished_tomorrow">Move all unfinished to tomorrow</string>
+    <string name="today_clear_completed">Clear completed</string>
+    <string name="today_clear_samples">Clear sample tasks</string>
+    <string name="today_clear_samples_short">Clear samples</string>
     <string name="today_save_as_template">Save today as template</string>
     <string name="today_apply_template">Apply saved template</string>
     <string name="today_empty_title">A clear slate.</string>
-    <string name="today_empty_subtitle">Use Quick Add below — try \"Call mom 5pm 30m !high\", \"@ Standup 10am\", or \"- Bring charger\".</string>
+    <string name="today_empty_subtitle">Type anything you want to get done below — optional shortcuts like 1h or !high are always there if you want them.</string>
     <string name="today_completed_section">COMPLETED</string>
     <string name="today_events_section">FIXED EVENTS</string>
     <string name="today_tasks_section">TASKS</string>
     <string name="today_notes_section">QUICK NOTES</string>
 
     <!-- Quick Add -->
-    <string name="quick_add_placeholder">Quick add… (try [] Task, @ Event, - Note)</string>
+    <string name="quick_add_placeholder">Add a task…</string>
     <string name="quick_add_submit">Add item</string>
+    <string name="quick_add_hint_step_1">Tip: type !high or 1h to set priority or time.</string>
+    <string name="quick_add_hint_step_2">Tip: add tomorrow or 5pm to schedule right from here.</string>
+    <string name="quick_add_hint_step_3">Tip: start with @ for events or - for quick notes.</string>
 
     <!-- Inbox Screen -->
     <string name="inbox_title">Brain Dump</string>
     <string name="inbox_subtitle">Unscheduled thoughts stay out of Today\'s time math.</string>
     <string name="inbox_move_to_today">Move to Today</string>
-    <string name="inbox_empty_title">Your inbox is clear.</string>
-    <string name="inbox_empty_subtitle">Capture ideas without a date here so your Today capacity stays honest.</string>
+    <string name="inbox_empty_title">Inbox clear. Your mind is free.</string>
+    <string name="inbox_empty_subtitle">Capture unscheduled thoughts here without crowding your day.</string>
     <string name="inbox_templates_section">SAVED TEMPLATES</string>
+
+    <!-- Onboarding Screen -->
+    <string name="onboarding_headline">A calmer way to plan a realistic day.</string>
+    <string name="onboarding_philosophy">TrueDay pairs your daily tasks with the Realistic Day Bar, so you can see at a glance what comfortably fits into your available hours.</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_close">Close</string>
+    <string name="onboarding_next_button">Next</string>
+    <string name="onboarding_continue_button">Continue</string>
+    <string name="onboarding_hours_title">How much time do you have today?</string>
+    <string name="onboarding_samples_title">Add a few sample tasks to see how it works?</string>
+    <string name="onboarding_samples_body">Try out the Realistic Day Bar and Top 3 box right away, or start with a blank slate.</string>
+    <string name="onboarding_samples_yes">Yes, add sample tasks</string>
+    <string name="onboarding_samples_no">No, start blank</string>
+    <string name="onboarding_start_button">Start Planning</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -50,6 +70,7 @@
     <string name="settings_export_pdf">Export Printable Day Sheet (PDF)</string>
     <string name="settings_biometric_lock">Biometric / PIN Privacy Lock</string>
     <string name="settings_biometric_subtitle">Require device unlock when opening TrueDay</string>
+    <string name="settings_show_intro_again">Show intro again</string>
 
     <!-- Lock Screen -->
     <string name="lock_title">TrueDay is Locked</string>

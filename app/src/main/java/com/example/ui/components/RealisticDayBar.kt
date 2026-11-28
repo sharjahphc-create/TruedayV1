@@ -11,17 +11,20 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -46,18 +49,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.model.AccessibilityDescriptions
 import com.example.domain.model.CapacityCalculator
 import com.example.domain.model.DayCapacityMetrics
 import com.example.ui.theme.TabularMonoLarge
 import com.example.ui.theme.TabularMonoMedium
 import com.example.ui.theme.TabularMonoSmall
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RealisticDayBar(
     metrics: DayCapacityMetrics,
+    dayLabel: String = "TODAY",
     onDecrementHours: () -> Unit,
     onIncrementHours: () -> Unit,
     onToggleRealityTax: (Boolean) -> Unit,
@@ -65,6 +75,9 @@ fun RealisticDayBar(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val readableDay = AccessibilityDescriptions.readableDayLabel(dayLabel)
+    val barSpokenSummary = AccessibilityDescriptions.realisticDayBarSummary(metrics, dayLabel)
+
     val animatedRaw by animateFloatAsState(
         targetValue = metrics.rawFillFraction.coerceIn(0f, 1f),
         animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
@@ -95,37 +108,36 @@ fun RealisticDayBar(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Row: Available hours stepper + Percentage readout
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = if (metrics.roughDayModeEnabled) {
                             "ROUGH DAY CAP"
                         } else {
-                            "AVAILABLE TODAY"
+                            "AVAILABLE $dayLabel"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.onSurfaceVariant
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (!metrics.roughDayModeEnabled) {
                             IconButton(
                                 onClick = onDecrementHours,
                                 enabled = metrics.availableMinutes > CapacityCalculator.MIN_AVAILABLE_MINUTES,
                                 modifier = Modifier
-                                    .size(36.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("decrease_available_hours_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Remove,
-                                    contentDescription = "Decrease available hours by 30 minutes",
+                                    contentDescription = "Decrease available hours for $readableDay by 30 minutes",
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -135,7 +147,11 @@ fun RealisticDayBar(
                             text = CapacityCalculator.formatDuration(metrics.availableMinutes),
                             style = TabularMonoLarge,
                             color = colorScheme.onSurface,
-                            modifier = Modifier.testTag("available_hours_readout")
+                            modifier = Modifier
+                                .semantics {
+                                    contentDescription = "${AccessibilityDescriptions.formatSpokenDuration(metrics.availableMinutes)} available for $readableDay"
+                                }
+                                .testTag("available_hours_readout")
                         )
 
                         if (!metrics.roughDayModeEnabled) {
@@ -143,13 +159,12 @@ fun RealisticDayBar(
                                 onClick = onIncrementHours,
                                 enabled = metrics.availableMinutes < CapacityCalculator.MAX_AVAILABLE_MINUTES,
                                 modifier = Modifier
-                                    .size(36.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("increase_available_hours_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
-                                    contentDescription = "Increase available hours by 30 minutes",
+                                    contentDescription = "Increase available hours for $readableDay by 30 minutes",
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -158,7 +173,16 @@ fun RealisticDayBar(
                 }
 
                 // Right-aligned tabular capacity badge
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = if (metrics.isOverloaded) {
+                            "${metrics.percentUsed} percent used, ${AccessibilityDescriptions.formatSpokenDuration(metrics.overflowMinutes)} over capacity"
+                        } else {
+                            "${metrics.percentUsed} percent used, ${AccessibilityDescriptions.formatSpokenDuration(metrics.remainingFreeMinutes)} remaining"
+                        }
+                    }
+                ) {
                     Text(
                         text = "${metrics.percentUsed}%",
                         style = TabularMonoLarge,
@@ -177,7 +201,7 @@ fun RealisticDayBar(
                 }
             }
 
-            // Monochrome Precision Progress Bar (Planned solid + Reality Tax muted slate)
+            // Monochrome Precision Progress Bar (with complete spoken summary for TalkBack)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,6 +209,10 @@ fun RealisticDayBar(
                     .clip(RoundedCornerShape(3.dp))
                     .background(colorScheme.surfaceContainerHigh)
                     .border(0.75.dp, colorScheme.outline, RoundedCornerShape(3.dp))
+                    .semantics {
+                        contentDescription = barSpokenSummary
+                    }
+                    .testTag("realistic_day_progress_bar")
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     val width = size.width
@@ -212,11 +240,11 @@ fun RealisticDayBar(
                 }
             }
 
-            // Tabular Readout Line + Reality Tax Pill Toggle
-            Row(
+            // Tabular Readout Line + Reality Tax Switch Pill (wraps cleanly at 200% font scale)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val readout = buildString {
                     append("${CapacityCalculator.formatDuration(metrics.availableMinutes)} free")
@@ -226,45 +254,63 @@ fun RealisticDayBar(
                         append(" (${CapacityCalculator.formatDuration(metrics.effectivePlannedMinutes)} w/ buffer)")
                     }
                 }
+                val spokenReadout = buildString {
+                    append("${AccessibilityDescriptions.formatSpokenDuration(metrics.availableMinutes)} free, ")
+                    append("${AccessibilityDescriptions.formatSpokenDuration(metrics.rawPlannedMinutes)} planned")
+                    if (metrics.realityTaxEnabled && metrics.rawPlannedMinutes > 0) {
+                        append(", ${AccessibilityDescriptions.formatSpokenDuration(metrics.effectivePlannedMinutes)} with 15 percent transition buffer")
+                    }
+                }
                 Text(
                     text = readout,
                     style = TabularMonoSmall,
                     color = colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .weight(1f)
+                        .align(Alignment.CenterVertically)
                         .padding(end = 8.dp)
+                        .semantics { contentDescription = spokenReadout }
                         .testTag("capacity_summary_readout")
                 )
 
-                // Reality Tax (+15%) toggle chip
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (metrics.realityTaxEnabled) {
-                        colorScheme.secondaryContainer
-                    } else {
-                        colorScheme.surfaceVariant
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (metrics.realityTaxEnabled) colorScheme.secondary else colorScheme.outline
-                    ),
+                // Reality Tax (+15%) toggle chip — minimum 48dp touch height + Switch semantics
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onToggleRealityTax(!metrics.realityTaxEnabled) }
-                        .minimumInteractiveComponentSize()
-                        .testTag("reality_tax_toggle")
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = metrics.realityTaxEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleRealityTax
+                        )
+                        .semantics {
+                            contentDescription = "Reality Tax, plus 15 percent transition buffer"
+                        }
+                        .testTag("reality_tax_toggle"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (metrics.realityTaxEnabled) "+15% TAX ON" else "+15% TAX OFF",
-                        style = TabularMonoSmall,
-                        fontWeight = FontWeight.SemiBold,
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
                         color = if (metrics.realityTaxEnabled) {
-                            colorScheme.onSecondaryContainer
+                            colorScheme.secondaryContainer
                         } else {
-                            colorScheme.onSurfaceVariant
+                            colorScheme.surfaceVariant
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (metrics.realityTaxEnabled) colorScheme.secondary else colorScheme.outline
+                        )
+                    ) {
+                        Text(
+                            text = if (metrics.realityTaxEnabled) "+15% TAX ON" else "+15% TAX OFF",
+                            style = TabularMonoSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (metrics.realityTaxEnabled) {
+                                colorScheme.onSecondaryContainer
+                            } else {
+                                colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
 
@@ -272,11 +318,14 @@ fun RealisticDayBar(
                 Text(
                     text = "Done today: ${CapacityCalculator.formatDurationCompact(metrics.completedMinutes)}",
                     style = TabularMonoSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Completed today: ${AccessibilityDescriptions.formatSpokenDuration(metrics.completedMinutes)}"
+                    }
                 )
             }
 
-            // Calm High-Contrast Overload Honesty Card + "Balance My Day" CTA
+            // Calm High-Contrast Capacity Check Card + "Balance My Day" CTA
             AnimatedVisibility(
                 visible = metrics.isOverloaded,
                 enter = fadeIn() + expandVertically(),
@@ -300,20 +349,23 @@ fun RealisticDayBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.WarningAmber,
-                                contentDescription = "Over capacity warning",
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = colorScheme.inverseOnSurface
                             )
                             Text(
                                 text = "Honest check: you are ${CapacityCalculator.formatDurationCompact(metrics.overflowMinutes)} over capacity.",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = colorScheme.inverseOnSurface
+                                color = colorScheme.inverseOnSurface,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Honest check: you are ${AccessibilityDescriptions.formatSpokenDuration(metrics.overflowMinutes)} over capacity."
+                                }
                             )
                         }
                         Text(
-                            text = "You can keep everything if you choose, or move lower-priority tasks to tomorrow so today stays winnable.",
+                            text = "You can keep everything if you choose, or move lower-priority tasks to tomorrow so today stays manageable.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.inverseOnSurface.copy(alpha = 0.8f)
+                            color = colorScheme.inverseOnSurface.copy(alpha = 0.92f)
                         )
                         Button(
                             onClick = onBalanceMyDay,
@@ -324,6 +376,7 @@ fun RealisticDayBar(
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .testTag("balance_my_day_button")
                         ) {
                             Icon(

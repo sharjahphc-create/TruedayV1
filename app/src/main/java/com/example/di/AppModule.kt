@@ -33,6 +33,7 @@ object AppModule {
             TrueDayDatabase::class.java,
             TrueDayDatabase.DATABASE_NAME
         )
+            .addMigrations(TrueDayDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
     }

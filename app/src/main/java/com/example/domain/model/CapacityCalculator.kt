@@ -18,12 +18,13 @@ object CapacityCalculator {
 
     fun calculate(
         todayItems: List<PlannerItem>,
-        settings: UserSettings
+        settings: UserSettings,
+        date: LocalDate = LocalDate.now()
     ): DayCapacityMetrics {
         val available = if (settings.roughDayModeEnabled) {
             ROUGH_DAY_MINUTES
         } else {
-            settings.availableMinutes.coerceAtLeast(0)
+            settings.availableMinutesFor(date).coerceAtLeast(0)
         }
 
         // In Rough Day Mode, focus strictly on Top 3 Priorities
@@ -69,9 +70,10 @@ object CapacityCalculator {
      */
     fun suggestItemsToDefer(
         todayItems: List<PlannerItem>,
-        settings: UserSettings
+        settings: UserSettings,
+        date: LocalDate = LocalDate.now()
     ): List<PlannerItem> {
-        val currentMetrics = calculate(todayItems, settings)
+        val currentMetrics = calculate(todayItems, settings, date)
         if (!currentMetrics.isOverloaded) return emptyList()
 
         val candidates = todayItems
@@ -176,7 +178,7 @@ object CapacityCalculator {
         return (0 until days).map { offset ->
             val day = windowStart.plusDays(offset.toLong())
             val dayItems = itemsForDate(allItems = allItems, targetDate = day, todayDate = todayDate)
-            val metrics = calculate(todayItems = dayItems, settings = settings)
+            val metrics = calculate(todayItems = dayItems, settings = settings, date = day)
             val status = when {
                 metrics.rawPlannedMinutes <= 0 -> DayLoadStatus.EMPTY
                 metrics.isOverloaded -> DayLoadStatus.OVERLOADED

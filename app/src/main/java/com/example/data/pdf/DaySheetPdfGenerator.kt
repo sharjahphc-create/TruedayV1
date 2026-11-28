@@ -106,7 +106,7 @@ class DaySheetPdfGenerator @Inject constructor(
                 canvas.drawText(formattedDate, pageWidth - margin - dateWidth, y - 2f, datePaint)
 
                 y += 14f
-                canvas.drawText("A planner that tells you the truth about your day.", margin, y, metaPaint)
+                canvas.drawText("A calmer way to plan a realistic day.", margin, y, metaPaint)
                 y += 12f
                 canvas.drawLine(margin, y, pageWidth - margin, y, strokePaint)
                 y += 20f
